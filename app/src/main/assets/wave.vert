@@ -4,7 +4,8 @@
 // Every speed has two decimals, so the movement repeats without a jump, see Wave.java.
 attribute vec2 aGrid;
 uniform float uTime;
-uniform vec2 uLayer;
+// The precision has to be the same in both files, or weak graphics chips refuse them
+uniform mediump vec2 uLayer;
 varying float vSlope;
 varying float vSoft;
 varying float vFold;

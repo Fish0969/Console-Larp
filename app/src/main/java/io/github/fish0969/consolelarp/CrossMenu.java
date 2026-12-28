@@ -3,6 +3,8 @@ package io.github.fish0969.consolelarp;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
@@ -33,9 +35,13 @@ final class CrossMenu extends Menu {
 
     private String clock = "";
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** Gives the glass of the icons the colour of the background. */
+    private final ColorFilter tint;
 
-    CrossMenu(Context context, Consumer<Apps.Item> open, Runnable moved) {
+    /** @param colour one of those in Sky */
+    CrossMenu(Context context, Consumer<Apps.Item> open, Runnable moved, int colour) {
         super(context, open, moved);
+        tint = colour == 0 ? null : new ColorMatrixColorFilter(Sky.glass(colour));
         pen.setStrokeCap(Paint.Cap.ROUND);
         for (int kind = 0; kind < icons.length; kind++) icons[kind] = Icons.column(context, kind);
     }
@@ -50,6 +56,11 @@ final class CrossMenu extends Menu {
             if (loaded.get(i).kind == Apps.VIDEO) start = i;
         }
         setLines(lines, start, stayOn);
+    }
+
+    @Override
+    String lineName() {
+        return columns.get(line).name;
     }
 
     @Override
@@ -81,7 +92,7 @@ final class CrossMenu extends Menu {
         }
 
         icons[current.kind].draw(canvas, x, Motion.BAR_Y,
-                mix(ICON_SIZE, CHOSEN_ICON_SIZE, close), mix(0.68f, 1, close), 0);
+                mix(ICON_SIZE, CHOSEN_ICON_SIZE, close), mix(0.68f, 1, close), 0, tint);
         if (close > 0) {
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(24.6f);
@@ -94,7 +105,7 @@ final class CrossMenu extends Menu {
         // Settings pages have a line under the name, and their glass does not shine
         boolean page = item.about != null;
         item.picture.draw(canvas, x, y, mix(PICTURE_HEIGHT, CHOSEN_PICTURE_HEIGHT, chosen),
-                visible * mix(0.9f, 1, chosen), page ? 0 : chosen * mix(0.45f, 0.8f, breath));
+                visible * mix(0.9f, 1, chosen), page ? 0 : chosen * mix(0.45f, 0.8f, breath), page ? tint : null);
 
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(TEXT_SIZE);

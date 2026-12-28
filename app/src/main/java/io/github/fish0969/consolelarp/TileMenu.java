@@ -21,37 +21,45 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-/** The second style: a light screen with a row of square apps, and round buttons for the settings under it. */
+/** The second style: a light or black screen with a row of square apps, and round buttons for the settings under it. */
 final class TileMenu extends Menu {
 
-    // Looks: change these freely
-    private static final int BACKGROUND = 0xFFECEDEF, EMPTY = 0xFFEFF0F2, EMPTY_EDGE = 0xFFF8F9F9;
-    private static final int DARK = 0xFF2D2D2D, GREY = 0xFF6E7171, DIVIDER = 0xFF8E8F91;
-    private static final int NAME = 0xFF27B6C0, RING = 0xFF2FBAC2, RING_LIGHT = 0xFF6CEDEB;
+    // Looks: change these freely. The light screen first, then the black one
+    private static final int[] BACKGROUND = {0xFFECEDEF, 0xFF2D2D2D};
+    private static final int[] EMPTY = {0xFFEFF0F2, 0xFF323232}, EMPTY_EDGE = {0xFFF8F9F9, 0xFF3E3E3E};
+    private static final int[] LETTERS = {0xFF2D2D2D, Color.WHITE}, DIVIDER = {0xFF8E8F91, 0xFFB4B4B4};
+    private static final int[] NAME = {0xFF27B6C0, 0xFF2BBCF5};
+    private static final int[] RING = {0xFF2FBAC2, 0xFF4FC4DC}, RING_LIGHT = {0xFF6CEDEB, 0xFF96E9F2};
+    private static final int GREY = 0xFF6E7171, BLACK_CIRCLE = 0xFF4F4F4F, BLACK_GREY = 0xFFEBEBEB;
     private static final float TILE_X = 161, TILE_Y = 291, TILE_SIZE = 384, TILE_GAP = 405;
     private static final float BUTTON_Y = 816, BUTTON_GAP = 135, BUTTON_SIZE = 53, CHOSEN_BUTTON_SIZE = 60;
     private static final float USER_X = 136, USER_Y = 98, USER_SIZE = 43;
 
-    /** The round ones: the id from Apps, icon, colour of the circle and of the icon. The first is at the top left. */
-    private static final Object[][] BUTTONS = {
-            {Settings.ACTION_SYNC_SETTINGS, R.drawable.line_user, 0xFF4F8FD0, Color.WHITE},
-            {Settings.ACTION_WIFI_SETTINGS, R.drawable.line_network, 0xFFE71A26, Color.WHITE},
-            {Settings.ACTION_DEVICE_INFO_SETTINGS, R.drawable.line_about, Color.WHITE, 0xFF55AF3C},
-            {"com.android.vending", R.drawable.line_store, Color.WHITE, 0xFFE34A3C},
-            {Settings.ACTION_SOUND_SETTINGS, R.drawable.line_sound, Color.WHITE, 0xFFF09A1A},
-            {Settings.ACTION_DREAM_SETTINGS, R.drawable.line_dream, Color.WHITE, 0xFF3C69B0},
-            {Settings.ACTION_CAST_SETTINGS, R.drawable.line_cast, Color.WHITE, 0xFF2CB0BC},
-            {Settings.ACTION_BLUETOOTH_SETTINGS, R.drawable.line_controller, Color.WHITE, GREY},
-            {Settings.ACTION_INTERNAL_STORAGE_SETTINGS, R.drawable.line_storage, Color.WHITE, GREY},
-            {Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS, R.drawable.line_apps, Color.WHITE, GREY},
-            {Settings.ACTION_DATE_SETTINGS, R.drawable.line_date, Color.WHITE, GREY},
-            {Settings.ACTION_SETTINGS, R.drawable.line_settings, Color.WHITE, GREY},
-            {Apps.STYLE, R.drawable.line_style, Color.WHITE, GREY},
+    /**
+     * The round ones: the id from Apps, icon, colour of the circle, and of the icon on the light and on the black screen. The first is at the top left.
+     * Other styles with small buttons take the ids and the icons from here.
+     */
+    static final Object[][] BUTTONS = {
+            {Settings.ACTION_SYNC_SETTINGS, R.drawable.line_user, 0xFF4F8FD0, Color.WHITE, Color.WHITE},
+            {Settings.ACTION_WIFI_SETTINGS, R.drawable.line_network, 0xFFE71A26, Color.WHITE, Color.WHITE},
+            {Settings.ACTION_DEVICE_INFO_SETTINGS, R.drawable.line_about, Color.WHITE, 0xFF55AF3C, 0xFF6CC94E},
+            {Apps.STORE, R.drawable.line_store, Color.WHITE, 0xFFE34A3C, 0xFFFF6048},
+            {Settings.ACTION_SOUND_SETTINGS, R.drawable.line_sound, Color.WHITE, 0xFFF09A1A, 0xFFFFBB1C},
+            {Settings.ACTION_DREAM_SETTINGS, R.drawable.line_dream, Color.WHITE, 0xFF3C69B0, 0xFF45A5F5},
+            {Settings.ACTION_CAST_SETTINGS, R.drawable.line_cast, Color.WHITE, 0xFF2CB0BC, 0xFF35CBD8},
+            {Settings.ACTION_BLUETOOTH_SETTINGS, R.drawable.line_controller, Color.WHITE, GREY, BLACK_GREY},
+            {Settings.ACTION_INTERNAL_STORAGE_SETTINGS, R.drawable.line_storage, Color.WHITE, GREY, BLACK_GREY},
+            {Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS, R.drawable.line_apps, Color.WHITE, GREY, BLACK_GREY},
+            {Settings.ACTION_DATE_SETTINGS, R.drawable.line_date, Color.WHITE, GREY, BLACK_GREY},
+            {Settings.ACTION_SETTINGS, R.drawable.line_settings, Color.WHITE, GREY, BLACK_GREY},
+            {Apps.STYLE, R.drawable.line_style, Color.WHITE, GREY, BLACK_GREY},
     };
 
     /** The rows from top to bottom. */
     private static final int USER = 0, TILES = 1, ROUND = 2;
 
+    /** 0 is light, 1 is black. */
+    private final int theme;
     private final Map<String, Object[]> looks = new HashMap<>();
     private final Map<Apps.Item, Bitmap> backs = new HashMap<>();
 
@@ -62,8 +70,9 @@ final class TileMenu extends Menu {
     private String[] clock = {};
     private int network = R.drawable.line_offline;
 
-    TileMenu(Context context, Consumer<Apps.Item> open, Runnable moved) {
+    TileMenu(Context context, Consumer<Apps.Item> open, Runnable moved, int theme) {
         super(context, open, moved);
+        this.theme = theme;
         for (Object[] button : BUTTONS) {
             looks.put((String) button[0], button);
             loadIcon((int) button[1]);
@@ -122,7 +131,7 @@ final class TileMenu extends Menu {
 
     @Override
     void drawMenu(Canvas canvas, float width, long now) {
-        canvas.drawColor(BACKGROUND);
+        canvas.drawColor(BACKGROUND[theme]);
         drawStatus(canvas, width);
         if (lines.isEmpty()) return;
         float light = 0.5f + 0.5f * (float) Math.sin(now / 250.0);
@@ -157,9 +166,9 @@ final class TileMenu extends Menu {
             if (i < tiles.size()) {
                 drawTile(canvas, tiles.get(i), x);
             } else {
-                fill(EMPTY);
+                fill(EMPTY[theme]);
                 canvas.drawRect(x, TILE_Y, x + TILE_SIZE, TILE_Y + TILE_SIZE, paint);
-                stroke(EMPTY_EDGE, 4);
+                stroke(EMPTY_EDGE[theme], 4);
                 canvas.drawRect(x + 2, TILE_Y + 2, x + TILE_SIZE - 2, TILE_Y + TILE_SIZE - 2, paint);
             }
         }
@@ -167,9 +176,9 @@ final class TileMenu extends Menu {
         float row = close(TILES, linePosition);
         if (row == 0) return;
         float x = TILE_X + (placePosition[TILES] - scroll) * TILE_GAP;
-        drawFrame(canvas, x, 1.5f, 3, fade(Color.WHITE, row));
-        drawFrame(canvas, x, 6.5f, 7, fade(RING, row));
-        drawFrame(canvas, x, 6.5f, 7, fade(RING_LIGHT, row * light));
+        drawFrame(canvas, x, 1.5f, 3, fade(BACKGROUND[theme] | 0x131210, row));
+        drawFrame(canvas, x, 6.5f, 7, fade(RING[theme], row));
+        drawFrame(canvas, x, 6.5f, 7, fade(RING_LIGHT[theme], row * light));
         for (int i = 0; i < tiles.size(); i++) {
             drawName(canvas, tiles.get(i).name, TILE_X + (i - scroll) * TILE_GAP + TILE_SIZE / 2, 257, 46.4f,
                     row * close(i, placePosition[TILES]), width);
@@ -178,22 +187,7 @@ final class TileMenu extends Menu {
 
     /** Wide pictures reach from edge to edge, icons are in the middle. */
     private void drawTile(Canvas canvas, Apps.Item item, float x) {
-        fill(Color.WHITE);
-        canvas.drawRect(x, TILE_Y, x + TILE_SIZE, TILE_Y + TILE_SIZE, paint);
-        Bitmap picture = item.picture.bitmap;
-        boolean banner = isBanner(picture);
-        if (!banner) drawBack(canvas, item, x);
-        float halfWidth = banner ? TILE_SIZE / 2 : TILE_SIZE * 0.31f;
-        float halfHeight = halfWidth * picture.getHeight() / picture.getWidth();
-        box.set(x + TILE_SIZE / 2 - halfWidth, TILE_Y + TILE_SIZE / 2 - halfHeight,
-                x + TILE_SIZE / 2 + halfWidth, TILE_Y + TILE_SIZE / 2 + halfHeight);
-        canvas.drawBitmap(picture, null, box, paint);
-        if (banner) drawBack(canvas, item, x);
-    }
-
-    private void drawBack(Canvas canvas, Apps.Item item, float x) {
-        box.set(x, TILE_Y, x + TILE_SIZE, TILE_Y + TILE_SIZE);
-        canvas.drawBitmap(backs.get(item), null, box, paint);
+        drawPicture(canvas, item.picture.bitmap, backs.get(item), x, TILE_Y, x + TILE_SIZE, TILE_Y + TILE_SIZE, 0.62f, 0.5f);
     }
 
     /** @param away how far the middle of the line is from the tile */
@@ -205,13 +199,14 @@ final class TileMenu extends Menu {
 
     private void drawRound(Canvas canvas, Apps.Item item, float x, float y, float size, float chosen, float light) {
         Object[] look = looks.get(item.id);
-        fill((int) look[2]);
+        int circle = (int) look[2];
+        fill(theme == 1 && circle == Color.WHITE ? BLACK_CIRCLE : circle);
         canvas.drawCircle(x, y, size, paint);
-        drawIcon(canvas, (int) look[1], x, y, 56, (int) look[3]);
+        drawIcon(canvas, (int) look[1], x, y, 56, (int) look[3 + theme]);
         if (chosen == 0) return;
-        stroke(fade(RING, chosen), 7);
+        stroke(fade(RING[theme], chosen), 7);
         canvas.drawCircle(x, y, size + 3, paint);
-        stroke(fade(RING_LIGHT, chosen * light), 7);
+        stroke(fade(RING_LIGHT[theme], chosen * light), 7);
         canvas.drawCircle(x, y, size + 3, paint);
     }
 
@@ -220,7 +215,7 @@ final class TileMenu extends Menu {
         if (alpha == 0) return;
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(size);
-        text.setColor(fade(NAME, alpha * alpha)); // so two names are hardly seen at the same time
+        text.setColor(fade(NAME[theme], alpha * alpha)); // so two names are hardly seen at the same time
         String shown = TextUtils.ellipsize(name, text, 800, TextUtils.TruncateAt.END).toString();
         float half = text.measureText(shown) / 2;
         canvas.drawText(shown, Math.max(64 + half, Math.min(width - 64 - half, x)), y, text);
@@ -234,7 +229,7 @@ final class TileMenu extends Menu {
             network = networkIcon();
         }
         text.setTextAlign(Paint.Align.RIGHT);
-        text.setColor(DARK);
+        text.setColor(LETTERS[theme]);
         float x = width - 152;
         for (int i = clock.length - 1; i >= 0; i--) {
             text.setTextSize(i == 0 ? 43 : 28);
@@ -243,7 +238,7 @@ final class TileMenu extends Menu {
             x -= text.measureText(clock[i]) + 2;
         }
         text.setLetterSpacing(0);
-        drawIcon(canvas, network, width - 97, 98, 42, DARK);
+        drawIcon(canvas, network, width - 97, 98, 42, LETTERS[theme]);
     }
 
     private int networkIcon() {
@@ -256,23 +251,23 @@ final class TileMenu extends Menu {
 
     /** The line at the bottom, a controller, and what the middle button does. */
     private void drawFooter(Canvas canvas, float width) {
-        fill(DIVIDER);
+        fill(DIVIDER[theme]);
         canvas.drawRect(45, 969, width - 45, 971, paint);
         for (int i = 0; i < 4; i++) {
             fill(i == 0 ? 0xFF7DC832 : 0xFFB9BABB);
             canvas.drawRect(80, 996 + i * 15, 90, 1006 + i * 15, paint);
         }
-        drawIcon(canvas, R.drawable.line_controller, 138, 1025, 68, DARK);
+        drawIcon(canvas, R.drawable.line_controller, 138, 1025, 68, LETTERS[theme]);
 
         String hint = getContext().getString(line == TILES ? R.string.start : R.string.ok);
-        text.setColor(DARK);
+        text.setColor(LETTERS[theme]);
         text.setTextAlign(Paint.Align.RIGHT);
         text.setTextSize(37);
         canvas.drawText(hint, width - 94, 1038, text);
         float x = width - 131 - text.measureText(hint);
-        fill(DARK);
+        fill(LETTERS[theme]);
         canvas.drawCircle(x, 1025, 19, paint);
-        text.setColor(BACKGROUND);
+        text.setColor(BACKGROUND[theme]);
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(27);
         canvas.drawText("A", x, 1034.5f, text);

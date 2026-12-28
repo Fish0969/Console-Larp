@@ -26,6 +26,9 @@ final class Apps {
     /** The id of the page that changes the style of the menu. The others are pages of Android. */
     static final String STYLE = "style";
 
+    /** The shop for apps. */
+    static final String STORE = "com.android.vending";
+
     static final int[] NAMES = {
             R.string.column_home, R.string.column_settings, R.string.column_photos, R.string.column_music,
             R.string.column_video, R.string.column_games, R.string.column_network, R.string.column_apps};
@@ -152,6 +155,37 @@ final class Apps {
 
         columns.removeIf(column -> column.items.isEmpty());
         return columns;
+    }
+
+    /**
+     * For styles whose first page shows a bit of everything: the first three apps are also there, videos first
+     * because this is a TV. The network has no list: its settings are with the others, and browsers are apps.
+     *
+     * @return a list for every kind, some can be empty
+     */
+    static List<List<Item>> byKind(List<Column> columns) {
+        List<List<Item>> kinds = new ArrayList<>();
+        for (int i = 0; i < NAMES.length; i++) kinds.add(new ArrayList<>());
+        for (Column column : columns) kinds.get(column.kind).addAll(column.items);
+
+        List<Item> home = kinds.get(HOME), settings = kinds.get(SETTINGS), network = kinds.get(NETWORK);
+        while (home.size() > 2) settings.add(home.remove(2));
+        int place = Math.min(2, settings.size());
+        for (Item item : network) {
+            if (item.about != null) settings.add(place++, item);
+            else kinds.get(APPS).add(item);
+        }
+        network.clear();
+        int free = 3;
+        for (int kind : new int[]{VIDEO, GAMES, MUSIC, PHOTOS, APPS}) {
+            for (Item item : kinds.get(kind)) {
+                if (free > 0 && !item.id.equals(STORE)) {
+                    home.add(item);
+                    free--;
+                }
+            }
+        }
+        return kinds;
     }
 
     private static int kindOf(ApplicationInfo app) {

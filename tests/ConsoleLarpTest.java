@@ -1,3 +1,4 @@
+import java.io.File;
 import java.util.List;
 
 /** Tests how the program for the computer understands ADB and the TV. Run it with: bash tests/run.sh */
@@ -29,7 +30,7 @@ public final class ConsoleLarpTest {
         check(ConsoleLarp.parse("", "", "emulator-5580", "Virtual TV").isEmpty(), "a virtual TV that is off is not a TV");
 
         ConsoleLarp.Look ours = look(OURS + "/.HomeActivity", "", OURS + "/.HomeActivity", GOOGLE);
-        check(ours.started() && ours.installed() && ours.style() == 2 && ours.isHome() && ours.isOn(), "our menu is the home screen");
+        check(ours.started() && ours.installed() && ours.style().equals("2 0") && ours.isHome() && ours.isOn(), "our menu is the home screen");
         check(ours.only(List.of(GOOGLE, "not.here"), true).equals(List.of(GOOGLE)), "the one of Google is off");
         ConsoleLarp.Look google = look(GOOGLE + "/.home.HomeActivity", "", GOOGLE + "/.home.HomeActivity", "");
         check(!google.isOn() && google.only(List.of(GOOGLE), false).size() == 1, "the normal Android TV");
@@ -45,12 +46,19 @@ public final class ConsoleLarpTest {
         check(new ConsoleLarp.Look("power=mWakefulness=Dreaming").asleep()
                 && !new ConsoleLarp.Look("power=mWakefulness=Awake").asleep(), "asleep or awake");
         ConsoleLarp.Look nothing = new ConsoleLarp.Look("");
-        check(!nothing.started() && !nothing.installed() && nothing.style() == -1 && !nothing.isOn() && !nothing.asleep(), "no answer");
+        check(!nothing.started() && !nothing.installed() && nothing.style().isEmpty() && !nothing.isOn() && !nothing.asleep(), "no answer");
+
+        check(ours.shows("") && ours.shows("2 0") && !ours.shows("0 5") && !ours.isOld(), "which version is on the TV");
+        check(!google.shows("2 0"), "a menu that is not on the screen");
+        check(new ConsoleLarp.Look("style=2").isOld(), "an app without versions");
+        List<String> keys = ConsoleLarp.CARDS.stream().flatMap(List::stream).map(ConsoleLarp.Version::key).toList();
+        check(keys.stream().distinct().count() == keys.size(), "two buttons for the same version");
+        for (String key : keys) check(new File("pc/pictures/" + key.replace(' ', '-') + ".jpg").isFile(), "the picture of " + key);
         System.out.println("Computer: OK");
     }
 
     private static ConsoleLarp.Look look(String home, String added, String screen, String off) {
-        return new ConsoleLarp.Look("boot=1\nstyle=2\nhome=" + home
+        return new ConsoleLarp.Look("boot=1\nstyle=2 0\nhome=" + home
                 + "\nhomes=" + GOOGLE + "/.home.HomeActivity " + OURS + "/.HomeActivity" + (added.isEmpty() ? "" : " " + added + "/.Home")
                 + "\nscreen=topResumedActivity=ActivityRecord{1 u0 " + screen + " t12}"
                 + "\nall=package:" + GOOGLE + " package:" + OURS + " package:" + OURS + ".test"

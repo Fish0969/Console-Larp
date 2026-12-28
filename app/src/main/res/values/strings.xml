@@ -63,5 +63,11 @@
     <string name="ok">OK</string>
     <string name="start">Start</string>
     <string name="select">Select</string>
+    <string name="enter">Enter</string>
+    <string name="back">Back</string>
+    <string name="media">Media</string>
+    <string name="place_of">%1$d of %2$d</string>
+    <string name="item_one">1 Item</string>
+    <string name="items">%d Items</string>
     <string name="cannot_open">This cannot be opened on this device</string>
 </resources>

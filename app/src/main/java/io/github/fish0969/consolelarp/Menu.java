@@ -14,11 +14,14 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.text.TextPaint;
+import android.text.TextUtils;
+import android.text.format.DateFormat;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +45,9 @@ abstract class Menu extends View {
 
     private boolean running;
     private long lastFrame, minute;
+    private String clock = "";
+    /** The line that the screen reader named last. */
+    private int said;
 
     final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -88,6 +94,7 @@ abstract class Menu extends View {
             }
         }
         linePosition = line;
+        said = line;
         invalidate();
     }
 
@@ -102,7 +109,7 @@ abstract class Menu extends View {
         return lines.isEmpty() ? null : chosen().id;
     }
 
-    private Apps.Item chosen() {
+    final Apps.Item chosen() {
         return lines.get(line).get(place[line]);
     }
 
@@ -120,7 +127,7 @@ abstract class Menu extends View {
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
             case KeyEvent.KEYCODE_BUTTON_A:
                 // A held button repeats, but the app should start only once
-                if (event.getRepeatCount() == 0) openChosen();
+                if (event.getRepeatCount() == 0) press();
                 return true;
             default: return super.onKeyDown(key, event);
         }
@@ -136,13 +143,36 @@ abstract class Menu extends View {
         if (newLine == line && newPlace == place[line]) return;
         line = newLine;
         place[line] = newPlace;
+        changed();
+    }
+
+    /** Has to run when something else is chosen. */
+    final void changed() {
         moved.run();
-        announceForAccessibility(chosen().name); // Everything is only drawn, so the screen reader has to be told
+        announceForAccessibility(spoken()); // Everything is only drawn, so the screen reader has to be told
         invalidate();
     }
 
-    private void openChosen() {
+    /** What the screen reader says. The name of the line only when it is another one than before. */
+    String spoken() {
+        String name = line == said ? null : lineName();
+        said = line;
+        return name == null ? chosen().name : name + ", " + chosen().name;
+    }
+
+    /** The name that is shown for the chosen line, or null if this style shows none. */
+    String lineName() {
+        return null;
+    }
+
+    /** The OK button. In a style with two steps it can open a list first. */
+    void press() {
         if (!lines.isEmpty()) open.accept(chosen());
+    }
+
+    /** The Back button. False when the menu has nothing to go back to. */
+    boolean back() {
+        return false;
     }
 
     private float touchX, touchY;
@@ -177,7 +207,7 @@ abstract class Menu extends View {
     @Override
     public boolean performClick() {
         super.performClick();
-        openChosen();
+        press();
         return true;
     }
 
@@ -223,6 +253,12 @@ abstract class Menu extends View {
         return true;
     }
 
+    /** The time, written the way this TV does it. */
+    final String clock() {
+        if (isNewMinute()) clock = DateFormat.getTimeFormat(getContext()).format(new Date());
+        return clock;
+    }
+
     /** 1 for what is chosen, 0 for its neighbours, in between while moving. */
     static float close(int index, float position) {
         return Math.max(0, 1 - Math.abs(index - position));
@@ -240,6 +276,55 @@ abstract class Menu extends View {
         Bitmap shape = picture.extractAlpha();
         shape.setHasMipMap(true);
         icons.put(icon, shape);
+    }
+
+    /** The settings pages and the store as flat icons, by the id from Apps. */
+    final Map<String, Integer> loadPageIcons() {
+        Map<String, Integer> pages = new HashMap<>();
+        for (Object[] page : Apps.PAGES) pages.put((String) page[4], (Integer) page[1]);
+        pages.put(Apps.STORE, R.drawable.line_store);
+        for (int icon : pages.values()) loadIcon(icon);
+        return pages;
+    }
+
+    /** The name of the column where an app is from, for a line under its name. */
+    static String kindOf(List<Apps.Column> columns, Apps.Item item) {
+        for (Apps.Column column : columns) {
+            if (column.items.contains(item)) return column.name;
+        }
+        return "";
+    }
+
+    /** Cuts a name to the width, with the font and the size that text has now. */
+    final String shorten(String name, float wide) {
+        return TextUtils.ellipsize(name, text, wide, TextUtils.TruncateAt.END).toString();
+    }
+
+    final void drawInto(Canvas canvas, Bitmap picture, float left, float top, float right, float bottom) {
+        box.set(left, top, right, bottom);
+        canvas.drawBitmap(picture, null, box, paint);
+    }
+
+    /**
+     * Fills a tile: a wide picture reaches from edge to edge, an icon is alone in the middle.
+     *
+     * @param back   its softColours for the shape of this tile
+     * @param size   how big an icon is, compared to the height of the tile
+     * @param middle how far down the middle of an icon is, from 0 to 1
+     */
+    final void drawPicture(Canvas canvas, Bitmap picture, Bitmap back, float left, float top, float right, float bottom,
+                           float size, float middle) {
+        float wide = right - left, high = bottom - top;
+        boolean banner = isBanner(picture);
+        float pictureWide = banner ? wide : high * size;
+        float pictureHigh = pictureWide * picture.getHeight() / picture.getWidth();
+        float x = (left + right) / 2, y = top + high * (banner ? 0.5f : middle) - pictureHigh / 2;
+        fill(Color.WHITE);
+        // A bit smaller, or else a light line is seen around it while it moves
+        canvas.drawRect(left + 1, top + 1, right - 1, bottom - 1, paint);
+        if (!banner) drawInto(canvas, back, left, top, right, bottom);
+        drawInto(canvas, picture, x - pictureWide / 2, y, x + pictureWide / 2, y + pictureHigh);
+        if (banner) drawInto(canvas, back, left, top, right, bottom);
     }
 
     /** x and y are the middle. */

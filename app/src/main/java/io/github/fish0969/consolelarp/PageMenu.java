@@ -10,13 +10,9 @@ import android.graphics.PorterDuff;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.provider.Settings;
-import android.text.TextUtils;
-import android.text.format.DateFormat;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -84,11 +80,10 @@ final class PageMenu extends Menu {
 
     private final List<Page> pages = new ArrayList<>();
     /** What is a green tile, and the icon on it. Everything else shows its own picture. */
-    private final Map<String, Integer> green = new HashMap<>();
+    private final Map<String, Integer> green;
 
     private final Typeface thin, normal;
     private final Bitmap room = drawRoom(), shade = drawShade(), shadow = drawShadow();
-    private String clock = "";
     /** What kind of app the big tile of the first page is. */
     private String firstKind;
 
@@ -100,9 +95,7 @@ final class PageMenu extends Menu {
         super(context, open, moved);
         thin = Typeface.createFromAsset(context.getAssets(), "selawik-light.ttf");
         normal = Typeface.createFromAsset(context.getAssets(), "selawik.ttf");
-        for (Object[] page : Apps.PAGES) green.put((String) page[4], (Integer) page[1]);
-        green.put("com.android.vending", R.drawable.line_store);
-        for (int icon : green.values()) loadIcon(icon);
+        green = loadPageIcons();
         loadIcon(R.drawable.line_user);
     }
 
@@ -110,17 +103,13 @@ final class PageMenu extends Menu {
 
     @Override
     void setColumns(List<Apps.Column> columns, String stayOn) {
-        List<List<Apps.Item>> kinds = new ArrayList<>();
-        for (int i = 0; i < Apps.NAMES.length; i++) kinds.add(new ArrayList<>());
-        for (Apps.Column column : columns) kinds.get(column.kind).addAll(column.items);
-
-        List<Apps.Item> home = kinds.get(Apps.HOME), settings = kinds.get(Apps.SETTINGS), apps = kinds.get(Apps.APPS);
-        while (home.size() > 2) settings.add(home.remove(2));
-        // The network has no page here: its settings are with the others, and browsers are apps
-        int place = Math.min(2, settings.size());
-        for (Apps.Item item : kinds.get(Apps.NETWORK)) {
-            if (green.containsKey(item.id)) settings.add(place++, item);
-            else apps.add(item);
+        List<List<Apps.Item>> kinds = Apps.byKind(columns);
+        List<Apps.Item> settings = kinds.get(Apps.SETTINGS), apps = kinds.get(Apps.APPS);
+        String first = null;
+        for (Apps.Item item : kinds.get(Apps.HOME)) {
+            if (first != null || green.containsKey(item.id)) continue;
+            first = item.id;
+            firstKind = kindOf(columns, item);
         }
         for (Apps.Item item : settings) {
             if (item.id.equals(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS)) apps.add(0, item);
@@ -135,20 +124,6 @@ final class PageMenu extends Menu {
                 if (apps.size() < squares.size() + 5) apps.add(item);
             }
             if (!items.isEmpty()) items.addAll(squares);
-        }
-        // The first page also shows the first three apps, videos first because this is a TV
-        String first = null;
-        int free = 3;
-        for (int kind : ORDER) {
-            for (Apps.Item item : kinds.get(kind)) {
-                if (green.containsKey(item.id) || home.contains(item) || free == 0) continue;
-                home.add(item);
-                free--;
-                if (first == null) {
-                    first = item.id;
-                    firstKind = getContext().getString(Apps.NAMES[kind]);
-                }
-            }
         }
 
         pages.clear();
@@ -238,8 +213,9 @@ final class PageMenu extends Menu {
         return new String[]{shorten(name, wide)};
     }
 
-    private String shorten(String name, float wide) {
-        return TextUtils.ellipsize(name, text, wide, TextUtils.TruncateAt.END).toString();
+    @Override
+    String lineName() {
+        return pages.get(line).tab;
     }
 
     @Override
@@ -344,24 +320,16 @@ final class PageMenu extends Menu {
      */
     private void drawTile(Canvas canvas, Tile tile, float[] at, float chosen, float side) {
         float left = at[0] - 2 * chosen, top = at[1] - 2 * chosen, right = at[2] + 2 * chosen, bottom = at[3] + 2 * chosen;
-        float wide = right - left, high = bottom - top, middle = (left + right) / 2;
+        float high = bottom - top;
         Integer icon = green.get(tile.item.id);
         if (icon != null) {
             fill(GREEN);
             canvas.drawRect(left, top, right, bottom, paint);
-            drawIcon(canvas, icon, middle, top + high * 0.42f, 86, Color.WHITE);
+            drawIcon(canvas, icon, (left + right) / 2, top + high * 0.42f, 86, Color.WHITE);
         } else {
-            fill(Color.WHITE);
-            canvas.drawRect(left, top, right, bottom, paint);
-            // Wide pictures reach from edge to edge, icons are a bit higher because of the name
-            Bitmap picture = tile.item.picture.bitmap;
-            boolean banner = isBanner(picture), big = at[3] - at[1] == BIG_HIGH;
-            float pictureWide = banner ? wide : high * 0.56f;
-            float pictureHigh = pictureWide * picture.getHeight() / picture.getWidth();
-            float pictureTop = top + high * (banner ? 0.5f : 0.42f) - pictureHigh / 2;
-            if (!banner) drawInto(canvas, tile.back, left, top, right, bottom);
-            drawInto(canvas, picture, middle - pictureWide / 2, pictureTop, middle + pictureWide / 2, pictureTop + pictureHigh);
-            if (banner) drawInto(canvas, tile.back, left, top, right, bottom);
+            // Icons are a bit higher because of the name
+            boolean big = at[3] - at[1] == BIG_HIGH;
+            drawPicture(canvas, tile.item.picture.bitmap, tile.back, left, top, right, bottom, 0.56f, 0.42f);
             fill(fade(Color.BLACK, big ? 1 : 0.8f));
             drawInto(canvas, shade, left, top + high * (big ? 0.55f : 0.45f), right, bottom);
         }
@@ -387,19 +355,13 @@ final class PageMenu extends Menu {
         canvas.drawRect(left - 2, top - 2, right + 2, bottom + 2, paint);
     }
 
-    private void drawInto(Canvas canvas, Bitmap picture, float left, float top, float right, float bottom) {
-        box.set(left, top, right, bottom);
-        canvas.drawBitmap(picture, null, box, paint);
-    }
-
     /** The time at the top right, and what the middle button does at the bottom left. */
     private void drawStatus(Canvas canvas, float width) {
-        if (isNewMinute()) clock = DateFormat.getTimeFormat(getContext()).format(new Date());
         text.setTypeface(normal);
         text.setTextSize(30);
         text.setTextAlign(Paint.Align.RIGHT);
         text.setColor(STATUS);
-        canvas.drawText(clock, width - 179, 99, text);
+        canvas.drawText(clock(), width - 179, 99, text);
         fill(USER);
         canvas.drawRect(width - 164, 64, width - 115, 113, paint);
         drawIcon(canvas, R.drawable.line_user, width - 139.5f, 90, 40, STATUS);

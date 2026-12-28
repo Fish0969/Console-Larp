@@ -25,7 +25,10 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
     /** After this many seconds every movement is back where it started: 100 times 2 pi. */
     private static final double LOOP = 628.3185;
 
-    private int sky, wave;
+    private int sky, wave, bands;
+    // Set by the main thread, read by the one that draws
+    private volatile boolean withBands;
+    private volatile float[] colours = Sky.of(false, 0);
     private int grid, triangles;
     private int height = 1080;
     /** How often the silk is drawn, each time a bit higher, to get smooth edges. */
@@ -37,6 +40,12 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
         setEGLConfigChooser(this::chooseSmoothEdges);
         setPreserveEGLContextOnPause(true);
         setRenderer(this);
+    }
+
+    /** @param withBands wide bands of light instead of the silk, @param colour one of those in Sky */
+    void setLook(boolean withBands, int colour) {
+        this.withBands = withBands;
+        colours = Sky.of(withBands, colour);
     }
 
     @Override
@@ -67,6 +76,7 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
     public void onSurfaceCreated(GL10 unused, EGLConfig config) {
         sky = program("sky");
         wave = program("wave");
+        bands = program("bands");
 
         ByteBuffer points = buffer((ALONG + 1) * (ACROSS + 1) * 2 * 4);
         for (int y = 0; y <= ACROSS; y++) {
@@ -98,17 +108,20 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
         float time = (float) (SystemClock.uptimeMillis() / 1000.0 % LOOP);
         GLES20.glDisable(GLES20.GL_BLEND);
         draw(sky, time, 0, 1);
-        // The silk only adds light
+        // The silk and the bands only add light
+        int light = withBands ? bands : wave;
         GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE);
-        for (int i = 0; i < layers; i++) draw(wave, time, i * 2f / layers / height, 1f / layers);
+        for (int i = 0; i < layers; i++) draw(light, time, i * 2f / layers / height, 1f / layers);
     }
 
     /** @param up how much higher, @param light how much of the light */
     private void draw(int program, float time, float up, float light) {
+        if (program == 0) return; // this chip cannot do it, the rest still looks fine
         GLES20.glUseProgram(program);
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uTime"), time);
         GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uLayer"), up, light);
+        if (program == sky) GLES20.glUniform3fv(GLES20.glGetUniformLocation(program, "uSky"), 12, colours, 0);
         int place = GLES20.glGetAttribLocation(program, "aGrid");
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, grid);
         GLES20.glEnableVertexAttribArray(place);
@@ -136,7 +149,7 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
         int[] ok = new int[1];
         GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, ok, 0);
         if (ok[0] == 0) Log.e("ConsoleLarp", name + ": " + GLES20.glGetProgramInfoLog(program));
-        return program;
+        return ok[0] == 0 ? 0 : program;
     }
 
     private int shader(int kind, String file) {

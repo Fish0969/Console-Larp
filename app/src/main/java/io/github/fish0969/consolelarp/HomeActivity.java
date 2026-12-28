@@ -3,6 +3,7 @@ package io.github.fish0969.consolelarp;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Bundle;
@@ -21,8 +22,10 @@ import java.util.concurrent.Executors;
 /** The home screen itself: loads the apps, shows the menu and starts what is chosen. */
 public final class HomeActivity extends Activity {
 
-    /** How many styles showStyle knows. */
-    private static final int STYLES = 3;
+    /** The styles that showStyle knows, and how many colours each has. The program on the computer has the same list. */
+    private static final int[] COLOURS = {Sky.COUNT, 2, 1, 1, 1, 1, 1, 1, 1};
+    /** The one with the row of big tiles, wide bands of light flow behind it. */
+    private static final int ROW = 7;
 
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private Sounds sounds;
@@ -30,7 +33,7 @@ public final class HomeActivity extends Activity {
     private Wave wave;
     private Menu menu;
     private List<Apps.Column> columns;
-    private int style;
+    private int style, colour;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -41,8 +44,7 @@ public final class HomeActivity extends Activity {
         screen.addView(wave);
         setContentView(screen);
         // Only a new start may bring a style. When Android restores us, the same old intent comes again
-        int wanted = state == null ? styleOf(getIntent()) : -1;
-        saveStyle(wanted >= 0 ? wanted : getPreferences(MODE_PRIVATE).getInt("style", 0));
+        if (state != null || !takeStyle(getIntent())) setStyle(getPreferences(MODE_PRIVATE).getInt("style", 0), -1);
         showStyle();
     }
 
@@ -50,26 +52,35 @@ public final class HomeActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        int wanted = styleOf(intent);
-        if (wanted < 0 || wanted == style) return;
-        saveStyle(wanted);
-        showStyle();
+        int before = style * 100 + colour;
+        if (takeStyle(intent) && style * 100 + colour != before) showStyle();
     }
 
-    private static int styleOf(Intent intent) {
+    /** @return false when there is no style in it that we know */
+    private boolean takeStyle(Intent intent) {
         int number = intent.getIntExtra("style", -1);
-        return number < STYLES ? number : -1;
+        if (number < 0 || number >= COLOURS.length) return false;
+        setStyle(number, intent.getIntExtra("colour", -1));
+        return true;
     }
 
-    /** Also writes the number into a file, there the computer can read which style is on the TV. */
-    private void saveStyle(int number) {
-        style = number;
-        getPreferences(MODE_PRIVATE).edit().putInt("style", number).apply();
+    /**
+     * Also writes both numbers into a file, there the computer can read what is on the TV.
+     *
+     * @param wanted the colour, or -1 for the last one this style had
+     */
+    private void setStyle(int number, int wanted) {
+        SharedPreferences saved = getPreferences(MODE_PRIVATE);
+        style = number < COLOURS.length ? number : 0;
+        if (wanted < 0) wanted = saved.getInt("colour" + style, 0);
+        colour = wanted < COLOURS[style] ? wanted : 0;
+        saved.edit().putInt("style", style).putInt("colour" + style, colour).apply();
+        String line = style + " " + colour + "\n";
         loader.execute(() -> {
             File folder = getExternalFilesDir(null);
             if (folder == null) return;
             try (FileWriter file = new FileWriter(new File(folder, "style"))) {
-                file.write(number + "\n");
+                file.write(line);
             } catch (IOException e) {
                 Log.w("ConsoleLarp", "The computer cannot see the style", e);
             }
@@ -84,14 +95,23 @@ public final class HomeActivity extends Activity {
             screen.removeView(menu);
         }
         switch (style) {
-            case 1: menu = new TileMenu(this, this::open, sounds::move); break;
+            case 1: menu = new TileMenu(this, this::open, sounds::move, colour); break;
             case 2: menu = new PageMenu(this, this::open, sounds::move); break;
-            default: menu = new CrossMenu(this, this::open, sounds::move);
+            case 3: menu = new ChannelMenu(this, this::open, sounds::move); break;
+            case 4: menu = new BladeMenu(this, this::open, sounds::move); break;
+            case 5: menu = new BubbleMenu(this, this::open, sounds::move); break;
+            case 6: menu = new CubeMenu(this, this::open, sounds::move); break;
+            case ROW: menu = new RowMenu(this, this::open, sounds::move); break;
+            case 8: menu = new CoverMenu(this, this::open, sounds::move); break;
+            default: menu = new CrossMenu(this, this::open, sounds::move, colour);
         }
-        // Only the first style has a moving background. Hidden, it does no work
-        wave.setVisibility(style == 0 ? View.VISIBLE : View.GONE);
+        // Only two styles have a moving background. Hidden, it does no work
+        wave.setLook(style == ROW, style == ROW ? 0 : colour);
+        wave.setVisibility(style == 0 || style == ROW ? View.VISIBLE : View.GONE);
         screen.addView(menu);
         menu.requestFocus();
+        // Its size already now, because it decides which apps are seen
+        menu.layout(0, 0, screen.getWidth(), screen.getHeight());
         if (columns != null) menu.setColumns(columns, stayOn);
     }
 
@@ -135,8 +155,8 @@ public final class HomeActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        // There is nothing behind a home screen, so Back only works while we are a normal app
-        if (!isHomeScreen()) super.onBackPressed();
+        // There is nothing behind a home screen, so Back only closes us while we are a normal app
+        if (!menu.back() && !isHomeScreen()) super.onBackPressed();
     }
 
     private boolean isHomeScreen() {
@@ -148,7 +168,7 @@ public final class HomeActivity extends Activity {
     private void open(Apps.Item item) {
         if (item.id.equals(Apps.STYLE)) {
             sounds.open();
-            saveStyle((style + 1) % STYLES);
+            setStyle((style + 1) % COLOURS.length, -1);
             showStyle();
             menu.setRunning(true);
             return;

@@ -2,11 +2,9 @@ package io.github.fish0969.consolelarp;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RectF;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.provider.Settings;
@@ -54,7 +52,6 @@ final class TileMenu extends Menu {
     /** The rows from top to bottom. */
     private static final int USER = 0, TILES = 1, ROUND = 2;
 
-    private final Map<Integer, Bitmap> icons = new HashMap<>();
     private final Map<String, Object[]> looks = new HashMap<>();
     private final Map<Apps.Item, Bitmap> backs = new HashMap<>();
 
@@ -65,9 +62,6 @@ final class TileMenu extends Menu {
     private String[] clock = {};
     private int network = R.drawable.line_offline;
 
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final RectF box = new RectF();
-
     TileMenu(Context context, Consumer<Apps.Item> open, Runnable moved) {
         super(context, open, moved);
         for (Object[] button : BUTTONS) {
@@ -76,13 +70,6 @@ final class TileMenu extends Menu {
         }
         loadIcon(R.drawable.line_wired);
         loadIcon(R.drawable.line_offline);
-    }
-
-    /** Only the shape, the colour comes when it is drawn. */
-    private void loadIcon(int icon) {
-        Bitmap shape = BitmapFactory.decodeResource(getResources(), icon).extractAlpha();
-        shape.setHasMipMap(true);
-        icons.put(icon, shape);
     }
 
     @Override
@@ -105,34 +92,11 @@ final class TileMenu extends Menu {
         for (Apps.Item item : all.values()) {
             if (item.about != null) continue;
             tiles.add(item);
-            backs.put(item, coloursOf(item.picture.bitmap));
+            backs.put(item, softColours(item.picture.bitmap, 1));
         }
         setLines(Arrays.asList(user, tiles, round), TILES, stayOn);
         first = firstTile();
         scroll = first;
-    }
-
-    /**
-     * The upper and the lower edge of a picture, so small that only soft colours are left.
-     * They fill the tile above and below a wide picture, and all around an icon.
-     */
-    private static Bitmap coloursOf(Bitmap picture) {
-        int width = picture.getWidth(), height = picture.getHeight(), strip = height / 12;
-        // The corners of icons are often empty, so look further inside
-        int inside = width > height ? 0 : height / 6;
-        Bitmap small = Bitmap.createBitmap(192, 64, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(small);
-        canvas.drawColor(Color.WHITE);
-        RectF half = new RectF();
-        for (int i = 0; i < 2; i++) {
-            half.set(0, i * 32, 192, i * 32 + 32);
-            int top = i == 0 ? inside : height - inside - strip;
-            canvas.drawBitmap(Bitmap.createBitmap(picture, inside, top, width - 2 * inside, strip), null, half, null);
-        }
-        for (int i = 0; i < 5; i++) {
-            small = Bitmap.createScaledBitmap(small, small.getWidth() / 2, small.getHeight() / 2, true);
-        }
-        return small;
     }
 
     @Override
@@ -215,14 +179,21 @@ final class TileMenu extends Menu {
     /** Wide pictures reach from edge to edge, icons are in the middle. */
     private void drawTile(Canvas canvas, Apps.Item item, float x) {
         fill(Color.WHITE);
-        box.set(x, TILE_Y, x + TILE_SIZE, TILE_Y + TILE_SIZE);
-        canvas.drawBitmap(backs.get(item), null, box, paint);
+        canvas.drawRect(x, TILE_Y, x + TILE_SIZE, TILE_Y + TILE_SIZE, paint);
         Bitmap picture = item.picture.bitmap;
-        float halfWidth = picture.getWidth() > picture.getHeight() ? TILE_SIZE / 2 : TILE_SIZE * 0.31f;
+        boolean banner = isBanner(picture);
+        if (!banner) drawBack(canvas, item, x);
+        float halfWidth = banner ? TILE_SIZE / 2 : TILE_SIZE * 0.31f;
         float halfHeight = halfWidth * picture.getHeight() / picture.getWidth();
         box.set(x + TILE_SIZE / 2 - halfWidth, TILE_Y + TILE_SIZE / 2 - halfHeight,
                 x + TILE_SIZE / 2 + halfWidth, TILE_Y + TILE_SIZE / 2 + halfHeight);
         canvas.drawBitmap(picture, null, box, paint);
+        if (banner) drawBack(canvas, item, x);
+    }
+
+    private void drawBack(Canvas canvas, Apps.Item item, float x) {
+        box.set(x, TILE_Y, x + TILE_SIZE, TILE_Y + TILE_SIZE);
+        canvas.drawBitmap(backs.get(item), null, box, paint);
     }
 
     /** @param away how far the middle of the line is from the tile */
@@ -242,12 +213,6 @@ final class TileMenu extends Menu {
         canvas.drawCircle(x, y, size + 3, paint);
         stroke(fade(RING_LIGHT, chosen * light), 7);
         canvas.drawCircle(x, y, size + 3, paint);
-    }
-
-    private void drawIcon(Canvas canvas, int icon, float x, float y, float size, int colour) {
-        fill(colour);
-        box.set(x - size / 2, y - size / 2, x + size / 2, y + size / 2);
-        canvas.drawBitmap(icons.get(icon), null, box, paint);
     }
 
     /** The name of what is chosen. It stays on the screen even when it is wider than its picture. */
@@ -311,20 +276,5 @@ final class TileMenu extends Menu {
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(27);
         canvas.drawText("A", x, 1034.5f, text);
-    }
-
-    private void fill(int colour) {
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(colour);
-    }
-
-    private void stroke(int colour, float thick) {
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(thick);
-        paint.setColor(colour);
-    }
-
-    private static int fade(int colour, float alpha) {
-        return colour & 0xFFFFFF | (int) (255 * alpha) << 24;
     }
 }

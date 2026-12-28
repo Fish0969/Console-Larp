@@ -1,8 +1,16 @@
 package io.github.fish0969.consolelarp;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.text.TextPaint;
@@ -11,7 +19,9 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -34,6 +44,9 @@ abstract class Menu extends View {
     private long lastFrame, minute;
 
     final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    final RectF box = new RectF();
+    private final Map<Integer, Bitmap> icons = new HashMap<>();
 
     /** @param moved runs when something else is chosen with the remote control */
     Menu(Context context, Consumer<Apps.Item> open, Runnable moved) {
@@ -60,10 +73,15 @@ abstract class Menu extends View {
         lines = loaded;
         place = new int[loaded.size()];
         placePosition = new float[loaded.size()];
+        int before = line;
+        boolean found = false;
         line = loaded.get(start).isEmpty() ? loaded.size() - 1 : start;
         for (int i = 0; i < loaded.size(); i++) {
             for (int j = 0; j < loaded.get(i).size(); j++) {
                 if (!loaded.get(i).get(j).id.equals(stayOn)) continue;
+                // An app can be in two lines, then it stays in the one where it was
+                if (found && line == before) continue;
+                found = true;
                 line = i;
                 place[i] = j;
                 placePosition[i] = j;
@@ -119,6 +137,7 @@ abstract class Menu extends View {
         line = newLine;
         place[line] = newPlace;
         moved.run();
+        announceForAccessibility(chosen().name); // Everything is only drawn, so the screen reader has to be told
         invalidate();
     }
 
@@ -211,5 +230,94 @@ abstract class Menu extends View {
 
     static float mix(float from, float to, float amount) {
         return from + (to - from) * amount;
+    }
+
+    /** Only the shape, the colour comes when it is drawn. */
+    final void loadIcon(int icon) {
+        Bitmap picture = BitmapFactory.decodeResource(getResources(), icon);
+        // The wide ones are settings pages, here without their small wrench
+        if (picture.getWidth() > picture.getHeight()) picture = Bitmap.createBitmap(picture, 119, 52, 180, 180);
+        Bitmap shape = picture.extractAlpha();
+        shape.setHasMipMap(true);
+        icons.put(icon, shape);
+    }
+
+    /** x and y are the middle. */
+    final void drawIcon(Canvas canvas, int icon, float x, float y, float size, int colour) {
+        fill(colour);
+        box.set(x - size / 2, y - size / 2, x + size / 2, y + size / 2);
+        canvas.drawBitmap(icons.get(icon), null, box, paint);
+    }
+
+    /**
+     * The upper and the lower edge of a picture, so small that only soft colours are left.
+     * They fill the tile above and below a wide picture, and all around an icon.
+     */
+    static Bitmap coloursOf(Bitmap picture) {
+        int width = picture.getWidth(), height = picture.getHeight(), strip = height / 12;
+        // The corners of icons are often empty, so look further inside
+        int inside = width > height ? 0 : height / 6;
+        Bitmap small = Bitmap.createBitmap(192, 64, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(small);
+        canvas.drawColor(Color.WHITE);
+        RectF half = new RectF();
+        for (int i = 0; i < 2; i++) {
+            half.set(0, i * 32, 192, i * 32 + 32);
+            int top = i == 0 ? inside : height - inside - strip;
+            canvas.drawBitmap(Bitmap.createBitmap(picture, inside, top, width - 2 * inside, strip), null, half, null);
+        }
+        for (int i = 0; i < 5; i++) {
+            small = Bitmap.createScaledBitmap(small, small.getWidth() / 2, small.getHeight() / 2, true);
+        }
+        return small;
+    }
+
+    static boolean isBanner(Bitmap picture) {
+        return picture.getWidth() * 3 >= picture.getHeight() * 4;
+    }
+
+    /**
+     * A wide picture is not as high as its tile. The colours of its edges fill the rest, and lie a bit over the picture,
+     * so that nobody sees where it ends.
+     *
+     * @param shape how many times wider than high the tile is
+     */
+    static Bitmap softColours(Bitmap picture, float shape) {
+        Bitmap colours = coloursOf(picture);
+        if (!isBanner(picture)) return colours;
+        Bitmap bitmap = Bitmap.createBitmap(32, 64, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        RectF half = new RectF();
+        for (int i = 0; i < 2; i++) {
+            Bitmap edge = Bitmap.createBitmap(colours, 0, i * (colours.getHeight() - 1), colours.getWidth(), 1);
+            half.set(0, i * 32, 32, i * 32 + 32);
+            canvas.drawBitmap(Bitmap.createScaledBitmap(edge, 32, 1, true), null, half, null);
+        }
+        float high = shape * picture.getHeight() / picture.getWidth(), end = (1 - high) / 2 + 0.02f, soft = end + high * 0.12f;
+        cover(canvas, 32, 64, new LinearGradient(0, 0, 0, 64, new int[]{Color.BLACK, Color.BLACK, 0, 0, Color.BLACK, Color.BLACK},
+                new float[]{0, end, soft, 1 - soft, 1 - end, 1}, Shader.TileMode.CLAMP), PorterDuff.Mode.DST_IN);
+        return bitmap;
+    }
+
+    static void cover(Canvas canvas, int width, int height, Shader colours, PorterDuff.Mode mode) {
+        Paint paint = new Paint();
+        paint.setShader(colours);
+        if (mode != null) paint.setXfermode(new PorterDuffXfermode(mode));
+        canvas.drawRect(0, 0, width, height, paint);
+    }
+
+    final void fill(int colour) {
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(colour);
+    }
+
+    final void stroke(int colour, float thick) {
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(thick);
+        paint.setColor(colour);
+    }
+
+    static int fade(int colour, float alpha) {
+        return colour & 0xFFFFFF | (int) (255 * alpha) << 24;
     }
 }

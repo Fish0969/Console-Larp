@@ -1,5 +1,7 @@
 package io.github.fish0969.consolelarp;
 
+import java.util.List;
+
 /** The movement of the menu as plain numbers, so it can be tested without a device. */
 final class Motion {
 
@@ -28,6 +30,30 @@ final class Motion {
     /** Which tile is the first on the screen, so that the chosen one is seen. It moves only when it has to. */
     static int firstSeen(int first, int chosen, int seen) {
         return Math.max(chosen - Math.max(1, seen) + 1, Math.min(first, chosen));
+    }
+
+    /**
+     * The tile to the left or right of another one, or above or below it. -1 when there is none.
+     *
+     * @param boxes left, top, right and bottom of every tile
+     */
+    static int next(List<float[]> boxes, float[] from, int x, int y) {
+        int start = x != 0 ? 0 : 1, other = 1 - start;
+        int next = -1;
+        float least = Float.MAX_VALUE;
+        for (int i = 0; i < boxes.size(); i++) {
+            float[] to = boxes.get(i);
+            float gap = x + y > 0 ? to[start] - from[start + 2] : from[start] - to[start + 2];
+            float aside = Math.abs(to[other] + to[other + 2] - from[other] - from[other + 2]);
+            // Up and down stay in the same stack
+            if (gap < 0 || y != 0 && aside > 1) continue;
+            // The nearest stack counts most, then the nearest height
+            if (gap * 10 + aside < least) {
+                least = gap * 10 + aside;
+                next = i;
+            }
+        }
+        return next;
     }
 
     private Motion() {

@@ -1,5 +1,8 @@
 package io.github.fish0969.consolelarp;
 
+import java.util.Arrays;
+import java.util.List;
+
 /** Run it with: bash tests/run.sh */
 public final class MotionTest {
     public static void main(String[] args) {
@@ -24,6 +27,16 @@ public final class MotionTest {
         check(Motion.firstSeen(0, 4, 4) == 1, "they move when it would leave on the right");
         check(Motion.firstSeen(3, 4, 4) == 3 && Motion.firstSeen(3, 2, 4) == 2, "and on the left");
         check(Motion.firstSeen(0, 2, 0) == 2, "a very narrow screen shows the chosen one");
+
+        // Two small tiles on top of each other, a big one, and one more at the top right
+        List<float[]> tiles = Arrays.asList(new float[]{0, 0, 200, 200}, new float[]{0, 206, 200, 406},
+                new float[]{206, 0, 800, 406}, new float[]{806, 0, 1000, 200});
+        int[][] steps = {{0, 1, 0, 2}, {1, 1, 0, 2}, {2, 1, 0, 3}, {3, 1, 0, -1}, {3, -1, 0, 2}, {2, -1, 0, 0},
+                {0, -1, 0, -1}, {0, 0, 1, 1}, {1, 0, -1, 0}, {1, 0, 1, -1}, {2, 0, 1, -1}};
+        for (int[] step : steps) {
+            check(Motion.next(tiles, tiles.get(step[0]), step[1], step[2]) == step[3], "step " + Arrays.toString(step));
+        }
+        check(Motion.next(tiles, new float[]{0, 206, 0, 406}, 1, 0) == 1, "a new page starts at the same height");
 
         System.out.println("Motion: OK");
     }

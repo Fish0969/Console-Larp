@@ -1,0 +1,6 @@
+UI Utility Pack Vol 1 by JC Sounds
+https://opengameart.org/content/jc-sounds-ui-utility-pack-vol-1
+License: Creative Commons Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Changes: two of the sounds were converted to Ogg Vorbis and their loudness was changed.

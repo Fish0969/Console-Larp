@@ -1,0 +1,25 @@
+# Secrets and signing keys never go to GitHub
+.env
+.env.*
+*.jks
+*.keystore
+
+# Build output
+build/
+dist/
+.gradle/
+.kotlin/
+*.apk
+*.aab
+
+# Settings of this computer
+local.properties
+.idea/
+*.iml
+
+# System files
+Thumbs.db
+.DS_Store
+
+# Sounds that belong to others and may not be shared
+PS3/SoundEffects/

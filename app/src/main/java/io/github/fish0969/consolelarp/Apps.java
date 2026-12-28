@@ -1,0 +1,179 @@
+package io.github.fish0969.consolelarp;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.provider.Settings;
+
+import java.text.Collator;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Finds the apps and the settings pages of the device and sorts them into the columns of the menu. */
+final class Apps {
+
+    static final int HOME = 0, SETTINGS = 1, PHOTOS = 2, MUSIC = 3, VIDEO = 4, GAMES = 5, NETWORK = 6, APPS = 7;
+
+    static final int[] NAMES = {
+            R.string.column_home, R.string.column_settings, R.string.column_photos, R.string.column_music,
+            R.string.column_video, R.string.column_games, R.string.column_network, R.string.column_apps};
+
+    /** The settings pages: column, picture, name, description and what Android calls the page. */
+    static final Object[][] PAGES = {
+            {HOME, R.drawable.page_home, R.string.home_app, R.string.home_app_about, Settings.ACTION_HOME_SETTINGS},
+            {HOME, R.drawable.page_account, R.string.accounts, R.string.accounts_about, Settings.ACTION_SYNC_SETTINGS},
+            {HOME, R.drawable.page_dream, R.string.dream, R.string.dream_about, Settings.ACTION_DREAM_SETTINGS},
+
+            {SETTINGS, R.drawable.page_tv, R.string.tv, R.string.tv_about, Settings.ACTION_SETTINGS},
+            {SETTINGS, R.drawable.page_display, R.string.display, R.string.display_about, Settings.ACTION_DISPLAY_SETTINGS},
+            {SETTINGS, R.drawable.page_sound, R.string.sound, R.string.sound_about, Settings.ACTION_SOUND_SETTINGS},
+            {SETTINGS, R.drawable.page_date, R.string.date, R.string.date_about, Settings.ACTION_DATE_SETTINGS},
+            {SETTINGS, R.drawable.page_language, R.string.language, R.string.language_about, Settings.ACTION_LOCALE_SETTINGS},
+            {SETTINGS, R.drawable.page_keyboard, R.string.keyboard, R.string.keyboard_about, Settings.ACTION_INPUT_METHOD_SETTINGS},
+            {SETTINGS, R.drawable.page_accessibility, R.string.accessibility, R.string.accessibility_about, Settings.ACTION_ACCESSIBILITY_SETTINGS},
+            {SETTINGS, R.drawable.page_captions, R.string.captions, R.string.captions_about, Settings.ACTION_CAPTIONING_SETTINGS},
+            {SETTINGS, R.drawable.page_apps, R.string.manage_apps, R.string.manage_apps_about, Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS},
+            {SETTINGS, R.drawable.page_storage, R.string.storage, R.string.storage_about, Settings.ACTION_INTERNAL_STORAGE_SETTINGS},
+            {SETTINGS, R.drawable.page_location, R.string.location, R.string.location_about, Settings.ACTION_LOCATION_SOURCE_SETTINGS},
+            {SETTINGS, R.drawable.page_security, R.string.security, R.string.security_about, Settings.ACTION_SECURITY_SETTINGS},
+            {SETTINGS, R.drawable.page_privacy, R.string.privacy, R.string.privacy_about, Settings.ACTION_PRIVACY_SETTINGS},
+            {SETTINGS, R.drawable.page_update, R.string.update, R.string.update_about, "android.settings.SYSTEM_UPDATE_SETTINGS"},
+            {SETTINGS, R.drawable.page_developer, R.string.developer, R.string.developer_about, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS},
+            {SETTINGS, R.drawable.page_about, R.string.about, R.string.about_about, Settings.ACTION_DEVICE_INFO_SETTINGS},
+
+            {NETWORK, R.drawable.page_wifi, R.string.wifi, R.string.wifi_about, Settings.ACTION_WIFI_SETTINGS},
+            {NETWORK, R.drawable.page_bluetooth, R.string.bluetooth, R.string.bluetooth_about, Settings.ACTION_BLUETOOTH_SETTINGS},
+            {NETWORK, R.drawable.page_cast, R.string.cast, R.string.cast_about, Settings.ACTION_CAST_SETTINGS},
+    };
+
+    /** Many big apps do not tell Android what they are. The first beginning that fits counts. */
+    private static final Object[][] KNOWN = {
+            {MUSIC, "com.google.android.youtube.tvmusic", "com.google.android.apps.youtube.music", "com.spotify.",
+                    "deezer.", "com.aspiro.tidal", "tunein.", "com.soundcloud.", "com.amazon.mp3"},
+            {VIDEO, "com.google.android.youtube.", "com.google.android.videos", "com.android.tv", "com.netflix.",
+                    "com.amazon.amazonvideo", "com.disney.", "com.hbo.", "com.wbd.", "com.apple.atve", "tv.twitch.",
+                    "org.videolan.", "org.xbmc.kodi", "com.plexapp.", "org.jellyfin.", "com.crunchyroll."},
+            {GAMES, "com.google.android.play.games", "com.valvesoftware.", "com.nvidia.geforcenow", "com.limelight",
+                    "com.retroarch"},
+            {PHOTOS, "com.google.android.apps.photos", "com.android.gallery3d"},
+            {NETWORK, "com.android.chrome", "org.mozilla.", "com.opera.", "com.brave.", "com.microsoft.emmx",
+                    "com.tcl.browser", "com.phlox.tvwebbrowser"},
+    };
+
+    static final class Item {
+        final String name, about;
+        final Intent intent;
+        final Picture picture;
+
+        /** @param about a line under the name, or null */
+        Item(String name, String about, Intent intent, Picture picture) {
+            this.name = name;
+            this.about = about;
+            this.intent = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            this.picture = picture;
+        }
+    }
+
+    static final class Column {
+        final int kind;
+        final String name;
+        final List<Item> items = new ArrayList<>();
+
+        Column(int kind, String name) {
+            this.kind = kind;
+            this.name = name;
+        }
+    }
+
+    /** Slow because of the pictures, so never call it on the main thread. */
+    static List<Column> load(Context context) {
+        PackageManager pm = context.getPackageManager();
+
+        // The TV entry comes first, so it wins when an app has both.
+        // shortcut: one entry per app, look at the activity names if an app ever needs two
+        Map<String, ResolveInfo> found = new LinkedHashMap<>();
+        for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
+            for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
+                found.putIfAbsent(info.activityInfo.packageName, info);
+            }
+        }
+        found.remove(context.getPackageName());
+        // The settings have their own column
+        ResolveInfo settings = pm.resolveActivity(new Intent(Settings.ACTION_SETTINGS), 0);
+        if (settings != null) found.remove(settings.activityInfo.packageName);
+
+        List<Column> columns = new ArrayList<>();
+        for (int kind = 0; kind < NAMES.length; kind++) {
+            columns.add(new Column(kind, context.getString(NAMES[kind])));
+        }
+
+        for (ResolveInfo info : found.values()) {
+            Intent start = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(new ComponentName(info.activityInfo.packageName, info.activityInfo.name));
+            Item item = new Item(info.loadLabel(pm).toString(), null, start, new Picture(pictureOf(info, pm)));
+            columns.get(kindOf(info.activityInfo.applicationInfo)).items.add(item);
+        }
+
+        Collator alphabet = Collator.getInstance();
+        for (Column column : columns) {
+            column.items.sort((a, b) -> alphabet.compare(a.name, b.name));
+        }
+
+        for (Object[] page : PAGES) {
+            Intent intent = new Intent((String) page[4]);
+            // No TV has all of them. Some have an empty "stub" that only says so
+            ResolveInfo target = pm.resolveActivity(intent, 0);
+            if (target == null || target.activityInfo.packageName.contains("stub")) continue;
+            columns.get((int) page[0]).items.add(new Item(context.getString((int) page[2]),
+                    context.getString((int) page[3]), intent, Icons.load(context, (int) page[1])));
+        }
+
+        columns.removeIf(column -> column.items.isEmpty());
+        return columns;
+    }
+
+    private static int kindOf(ApplicationInfo app) {
+        for (Object[] group : KNOWN) {
+            for (int i = 1; i < group.length; i++) {
+                if (app.packageName.startsWith((String) group[i])) return (int) group[0];
+            }
+        }
+        if ((app.flags & ApplicationInfo.FLAG_IS_GAME) != 0) return GAMES;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return APPS;
+        switch (app.category) {
+            case ApplicationInfo.CATEGORY_GAME: return GAMES;
+            case ApplicationInfo.CATEGORY_AUDIO: return MUSIC;
+            case ApplicationInfo.CATEGORY_VIDEO: return VIDEO;
+            case ApplicationInfo.CATEGORY_IMAGE: return PHOTOS;
+            default: return APPS;
+        }
+    }
+
+    /** TV apps have a wide banner, phone apps only a square icon. */
+    private static Bitmap pictureOf(ResolveInfo info, PackageManager pm) {
+        Drawable drawable = info.activityInfo.loadBanner(pm);
+        int width = 320;
+        if (drawable == null) {
+            drawable = info.loadIcon(pm);
+            width = 180;
+        }
+        Bitmap bitmap = Bitmap.createBitmap(width, 180, Bitmap.Config.ARGB_8888);
+        drawable.setBounds(0, 0, width, 180);
+        drawable.draw(new Canvas(bitmap));
+        return bitmap;
+    }
+
+    private Apps() {
+    }
+}

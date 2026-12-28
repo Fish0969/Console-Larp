@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Console Larp</string>
+
+    <string name="column_home">Home</string>
+    <string name="column_settings">Settings</string>
+    <string name="column_photos">Photos</string>
+    <string name="column_music">Music</string>
+    <string name="column_video">Video</string>
+    <string name="column_games">Games</string>
+    <string name="column_network">Network</string>
+    <string name="column_apps">Apps</string>
+
+    <string name="home_app">Home Screen</string>
+    <string name="home_app_about">Chooses what opens with the Home button.</string>
+    <string name="accounts">Accounts</string>
+    <string name="accounts_about">Adds or removes the accounts of this TV.</string>
+    <string name="dream">Screen Saver</string>
+    <string name="dream_about">Chooses what is shown when nobody uses the TV.</string>
+
+    <string name="tv">TV Settings</string>
+    <string name="tv_about">Opens all settings of this TV.</string>
+    <string name="display">Display Settings</string>
+    <string name="display_about">Adjusts the picture.</string>
+    <string name="sound">Sound Settings</string>
+    <string name="sound_about">Adjusts the sound.</string>
+    <string name="date">Date and Time Settings</string>
+    <string name="date_about">Sets the clock and the time zone.</string>
+    <string name="language">Language Settings</string>
+    <string name="language_about">Chooses the language of this TV.</string>
+    <string name="keyboard">Keyboard Settings</string>
+    <string name="keyboard_about">Chooses the keyboard on the screen.</string>
+    <string name="accessibility">Accessibility Settings</string>
+    <string name="accessibility_about">Makes this TV easier to see, hear and use.</string>
+    <string name="captions">Caption Settings</string>
+    <string name="captions_about">Changes how subtitles look.</string>
+    <string name="manage_apps">App Settings</string>
+    <string name="manage_apps_about">Stops or removes apps.</string>
+    <string name="storage">Storage Settings</string>
+    <string name="storage_about">Shows how much space is left.</string>
+    <string name="location">Location Settings</string>
+    <string name="location_about">Chooses who may know where this TV is.</string>
+    <string name="security">Security Settings</string>
+    <string name="security_about">Sets locks and unknown sources.</string>
+    <string name="privacy">Privacy Settings</string>
+    <string name="privacy_about">Chooses what apps may see and use.</string>
+    <string name="update">System Update</string>
+    <string name="update_about">Looks for a newer version of the system.</string>
+    <string name="developer">Developer Settings</string>
+    <string name="developer_about">Options for people who make apps.</string>
+    <string name="about">System Information</string>
+    <string name="about_about">Shows the name and the version of this TV.</string>
+
+    <string name="wifi">Internet Connection</string>
+    <string name="wifi_about">Connects this TV to the internet.</string>
+    <string name="bluetooth">Bluetooth Devices</string>
+    <string name="bluetooth_about">Connects controllers, headphones and more.</string>
+    <string name="cast">Screen Sharing</string>
+    <string name="cast_about">Shows this screen on another device.</string>
+
+    <string name="cannot_open">This cannot be opened on this device</string>
+</resources>

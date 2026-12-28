@@ -23,6 +23,9 @@ final class Apps {
 
     static final int HOME = 0, SETTINGS = 1, PHOTOS = 2, MUSIC = 3, VIDEO = 4, GAMES = 5, NETWORK = 6, APPS = 7;
 
+    /** The id of the page that changes the style of the menu. The others are pages of Android. */
+    static final String STYLE = "style";
+
     static final int[] NAMES = {
             R.string.column_home, R.string.column_settings, R.string.column_photos, R.string.column_music,
             R.string.column_video, R.string.column_games, R.string.column_network, R.string.column_apps};
@@ -34,6 +37,7 @@ final class Apps {
             {HOME, R.drawable.page_dream, R.string.dream, R.string.dream_about, Settings.ACTION_DREAM_SETTINGS},
 
             {SETTINGS, R.drawable.page_tv, R.string.tv, R.string.tv_about, Settings.ACTION_SETTINGS},
+            {SETTINGS, R.drawable.page_style, R.string.style, R.string.style_about, STYLE},
             {SETTINGS, R.drawable.page_display, R.string.display, R.string.display_about, Settings.ACTION_DISPLAY_SETTINGS},
             {SETTINGS, R.drawable.page_sound, R.string.sound, R.string.sound_about, Settings.ACTION_SOUND_SETTINGS},
             {SETTINGS, R.drawable.page_date, R.string.date, R.string.date_about, Settings.ACTION_DATE_SETTINGS},
@@ -70,12 +74,16 @@ final class Apps {
     };
 
     static final class Item {
-        final String name, about;
+        final String id, name, about;
         final Intent intent;
         final Picture picture;
 
-        /** @param about a line under the name, or null */
-        Item(String name, String about, Intent intent, Picture picture) {
+        /**
+         * @param id    the package of an app, or what Android calls a settings page
+         * @param about a line under the name of a settings page, null for an app
+         */
+        Item(String id, String name, String about, Intent intent, Picture picture) {
+            this.id = id;
             this.name = name;
             this.about = about;
             this.intent = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -121,7 +129,8 @@ final class Apps {
             Intent start = new Intent(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(new ComponentName(info.activityInfo.packageName, info.activityInfo.name));
-            Item item = new Item(info.loadLabel(pm).toString(), null, start, new Picture(pictureOf(info, pm)));
+            Item item = new Item(info.activityInfo.packageName, info.loadLabel(pm).toString(), null, start,
+                    new Picture(pictureOf(info, pm)));
             columns.get(kindOf(info.activityInfo.applicationInfo)).items.add(item);
         }
 
@@ -131,11 +140,13 @@ final class Apps {
         }
 
         for (Object[] page : PAGES) {
-            Intent intent = new Intent((String) page[4]);
+            String id = (String) page[4];
+            Intent intent = new Intent(id);
             // No TV has all of them. Some have an empty "stub" that only says so
             ResolveInfo target = pm.resolveActivity(intent, 0);
-            if (target == null || target.activityInfo.packageName.contains("stub")) continue;
-            columns.get((int) page[0]).items.add(new Item(context.getString((int) page[2]),
+            boolean usable = target != null && !target.activityInfo.packageName.contains("stub");
+            if (!usable && !id.equals(STYLE)) continue;
+            columns.get((int) page[0]).items.add(new Item(id, context.getString((int) page[2]),
                     context.getString((int) page[3]), intent, Icons.load(context, (int) page[1])));
         }
 

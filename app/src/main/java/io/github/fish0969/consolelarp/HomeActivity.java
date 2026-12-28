@@ -19,20 +19,38 @@ public final class HomeActivity extends Activity {
 
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private Sounds sounds;
+    private FrameLayout screen;
     private Wave wave;
-    private CrossMenu menu;
+    private Menu menu;
+    private List<Apps.Column> columns;
+    private int style;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         sounds = new Sounds(this);
         wave = new Wave(this);
-        menu = new CrossMenu(this, this::open, sounds::move);
-        FrameLayout screen = new FrameLayout(this);
+        screen = new FrameLayout(this);
         screen.addView(wave);
-        screen.addView(menu);
         setContentView(screen);
+        style = getPreferences(MODE_PRIVATE).getInt("style", 0);
+        showStyle();
+    }
+
+    /** Puts the menu of the chosen style on the screen, with the same thing chosen as before. */
+    private void showStyle() {
+        String stayOn = null;
+        if (menu != null) {
+            stayOn = menu.chosenId();
+            screen.removeView(menu);
+        }
+        menu = style == 0 ? new CrossMenu(this, this::open, sounds::move)
+                : new TileMenu(this, this::open, sounds::move);
+        // Only the first style has a moving background. Hidden, it does no work
+        wave.setVisibility(style == 0 ? View.VISIBLE : View.GONE);
+        screen.addView(menu);
         menu.requestFocus();
+        if (columns != null) menu.setColumns(columns, stayOn);
     }
 
     @Override
@@ -40,15 +58,18 @@ public final class HomeActivity extends Activity {
         super.onStart();
         // Every time, because an app may have been installed or removed since
         loader.execute(() -> {
-            List<Apps.Column> columns = Apps.load(this);
-            runOnUiThread(() -> menu.setColumns(columns));
+            List<Apps.Column> loaded = Apps.load(this);
+            runOnUiThread(() -> {
+                columns = loaded;
+                menu.setColumns(loaded, menu.chosenId());
+            });
         });
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        menu.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        screen.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
@@ -83,6 +104,14 @@ public final class HomeActivity extends Activity {
     }
 
     private void open(Apps.Item item) {
+        if (item.id.equals(Apps.STYLE)) {
+            sounds.open();
+            style = (style + 1) % 2;
+            getPreferences(MODE_PRIVATE).edit().putInt("style", style).apply();
+            showStyle();
+            menu.setRunning(true);
+            return;
+        }
         try {
             startActivity(item.intent);
             sounds.open();

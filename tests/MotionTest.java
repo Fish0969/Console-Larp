@@ -20,6 +20,11 @@ public final class MotionTest {
         for (int i = 0; i < 100; i++) fast = Motion.approach(fast, 1, 0.016f);
         check(fast == 1, "it arrives");
 
+        check(Motion.firstSeen(0, 3, 4) == 0, "the tiles stay while the chosen one is seen");
+        check(Motion.firstSeen(0, 4, 4) == 1, "they move when it would leave on the right");
+        check(Motion.firstSeen(3, 4, 4) == 3 && Motion.firstSeen(3, 2, 4) == 2, "and on the left");
+        check(Motion.firstSeen(0, 2, 0) == 2, "a very narrow screen shows the chosen one");
+
         System.out.println("Motion: OK");
     }
 

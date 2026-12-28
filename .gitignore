@@ -21,5 +21,11 @@ local.properties
 Thumbs.db
 .DS_Store
 
-# Sounds that belong to others and may not be shared
-PS3/SoundEffects/
+# Material that belongs to others and may not be shared
+/PS3/
+/PS4/
+/PS5/
+/Wii/
+/Switch/
+/Xbox360/
+/XboxSeries/

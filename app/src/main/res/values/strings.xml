@@ -20,6 +20,8 @@
 
     <string name="tv">TV Settings</string>
     <string name="tv_about">Opens all settings of this TV.</string>
+    <string name="style">Menu Style</string>
+    <string name="style_about">Changes how this menu looks.</string>
     <string name="display">Display Settings</string>
     <string name="display_about">Adjusts the picture.</string>
     <string name="sound">Sound Settings</string>
@@ -58,5 +60,7 @@
     <string name="cast">Screen Sharing</string>
     <string name="cast_about">Shows this screen on another device.</string>
 
+    <string name="ok">OK</string>
+    <string name="start">Start</string>
     <string name="cannot_open">This cannot be opened on this device</string>
 </resources>

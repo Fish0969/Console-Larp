@@ -25,6 +25,11 @@ final class Motion {
         return Math.abs(next - target) < 0.002f ? target : next;
     }
 
+    /** Which tile is the first on the screen, so that the chosen one is seen. It moves only when it has to. */
+    static int firstSeen(int first, int chosen, int seen) {
+        return Math.max(chosen - Math.max(1, seen) + 1, Math.min(first, chosen));
+    }
+
     private Motion() {
     }
 }

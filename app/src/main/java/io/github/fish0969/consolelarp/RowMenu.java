@@ -20,7 +20,6 @@ import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +52,8 @@ final class RowMenu extends Menu {
     // The icons at the top, as parts of the width of the screen, and how far down everything goes when they are chosen
     private static final float ICON_Y = 102, ICON_SIZE = 47, BADGE_Y = 38, SMALL_LETTERS = 31, DOWN = 704;
     private static final float OPEN_Y = 732, OPEN_X = 150, OPEN_GAP = 158, OPEN_SIZE = 60, CHOSEN_SIZE = 112;
+    // The options at the right edge
+    private static final float OPTIONS_WIDE = 620, OPTIONS_Y = 200, OPTION_HIGH = 88, ORDER_HIGH = 120;
     // What is under the row, and how far up it goes when it is chosen
     private static final float UNDER_Y = 664, UP = 480, SIDE_X = 145, SIDE = 97.5f, TITLE_Y = 112, TITLE_LINE = 150, END_Y = 1040;
 
@@ -116,6 +117,9 @@ final class RowMenu extends Menu {
         final List<String> names = new ArrayList<>(), values = new ArrayList<>();
     }
 
+    private List<Apps.Column> columns;
+    /** All apps in the chosen order, without the store. */
+    private final List<Apps.Item> apps = new ArrayList<>();
     private final List<Tile> tiles = new ArrayList<>();
     private Tile whatsNew;
     /** The trophies of the whole TV, and whether they are what is under now. They are only there through their icon. */
@@ -129,6 +133,8 @@ final class RowMenu extends Menu {
     private final List<String> messages = new ArrayList<>();
     private static final int MOST_MESSAGES = 5, MESSAGE_TIME = 6000, MESSAGE_FADE = 400;
     private final String start = getContext().getString(R.string.start);
+    private final String hold = getContext().getString(R.string.hold_ok), carry = getContext().getString(R.string.carry);
+    private final String move = getContext().getString(R.string.option_move), order = getContext().getString(R.string.order);
     private final String noNews = getContext().getString(R.string.whats_new_none), noApps = getContext().getString(R.string.library_none);
     private String newsCount = "", freshCount = "", battery = "", level = "", status = "";
     /** The news that were already looked at have no number any more. It stays when the style changes. */
@@ -168,6 +174,7 @@ final class RowMenu extends Menu {
 
     @Override
     void setColumns(List<Apps.Column> columns, String stayOn) {
+        this.columns = columns;
         Map<String, Apps.Item> all = new HashMap<>();
         // The apps of every kind. The network has no kind of its own, its apps are browsers
         List<List<Apps.Item>> ofKind = new ArrayList<>();
@@ -219,7 +226,8 @@ final class RowMenu extends Menu {
     private void fillTiles(Map<String, Apps.Item> all, List<List<Apps.Item>> ofKind) {
         tiles.clear();
         newsLines.clear();
-        List<Apps.Item> news = new ArrayList<>(), apps = new ArrayList<>(), library = new ArrayList<>();
+        apps.clear();
+        List<Apps.Item> news = new ArrayList<>(), library = new ArrayList<>();
         for (Facts.News one : facts.news) {
             if (!all.containsKey(one.id)) continue;
             news.add(all.get(one.id));
@@ -238,7 +246,7 @@ final class RowMenu extends Menu {
             apps.addAll(items);
             if (items.size() > 1) folders.add(new Tile(own("own:folder" + kind, Apps.NAMES[kind]), FOLDER, items, count(items)));
         }
-        apps.sort(Comparator.comparingLong(item -> -facts.app(item.id).last));
+        apps.sort((a, b) -> facts.compare(a.id, a.name, b.id, b.name));
         for (Apps.Item item : apps.subList(0, Math.min(apps.size(), MOST_TILES - 3 - folders.size()))) {
             tiles.add(new Tile(item, PANELS, trophiesOf(facts.app(item.id).trophies), kinds.get(item.id)));
         }
@@ -413,6 +421,30 @@ final class RowMenu extends Menu {
         }
     }
 
+    // ---- The order of the apps ----
+
+    @Override
+    boolean canArrange() {
+        if (lines.isEmpty() || line == ICONS || line == UNDER && source().under != FOLDER && source().under != LIBRARY) return false;
+        // The store has its own place
+        return isApp(chosen()) && !chosen().id.equals(Apps.STORE);
+    }
+
+    @Override
+    boolean canCarry() {
+        return line == TILES;
+    }
+
+    @Override
+    List<Apps.Item> sortedApps() {
+        return apps;
+    }
+
+    @Override
+    void arranged(String stayOn) {
+        setColumns(columns, stayOn);
+    }
+
     @Override
     boolean back() {
         if (lines.isEmpty() || line == TILES) return false;
@@ -465,6 +497,36 @@ final class RowMenu extends Menu {
         // It hides while the row goes past it
         float seen = ofWhole ? 1 : Math.max(0, Math.max(1 - 6 * page, 3 * page - 2));
         drawText(canvas, clock(), width - SIDE, ICON_Y + 13 - 80 * come - slide, 38, thin, fade(LETTERS, seen), Paint.Align.RIGHT);
+        if (options.seen > 0) drawOptions(canvas, width, options.seen);
+    }
+
+    /** A dark sheet that comes from the right edge, with one line for everything that can be done. */
+    private void drawOptions(Canvas canvas, float width, float seen) {
+        fill(fade(Color.BLACK, 0.45f * seen));
+        canvas.drawRect(0, 0, width, 1080, paint);
+        float left = width - OPTIONS_WIDE * seen, x = left + 60, right = left + OPTIONS_WIDE;
+        fill(DARK_BLUE);
+        canvas.drawRect(left, 0, right, 1080, paint);
+        drawInto(canvas, navy, left, 0, right, 1080);
+        drawText(canvas, fit(CARD_NAME, options.app.name, 40, OPTIONS_WIDE - 120), x, 116, 40, normal, LETTERS, Paint.Align.LEFT);
+        fill(PANEL_LINE);
+        canvas.drawRect(left + 40, 150, right - 40, 152, paint);
+        float y = OPTIONS_Y + options.down(options.position, OPTION_HIGH, ORDER_HIGH);
+        fill(0xFF2A5FCB);
+        canvas.drawRect(left + 24, y, right - 24, y + OPTION_HIGH, paint);
+        drawFrame(canvas, left + 24, y, right - 24, y + OPTION_HIGH, 1);
+        for (int i = 0; i < options.rows.size(); i++) {
+            float middle = OPTIONS_Y + options.down(i, OPTION_HIGH, ORDER_HIGH) + OPTION_HIGH / 2;
+            drawText(canvas, options.name(i), x, middle + 12, 36, normal, LETTERS, Paint.Align.LEFT);
+            if (options.rows.get(i) == Options.LAST_OPENED) {
+                fill(PANEL_LINE);
+                canvas.drawRect(left + 40, middle - OPTION_HIGH / 2 - 92, right - 40, middle - OPTION_HIGH / 2 - 90, paint);
+                drawText(canvas, order, x, middle - OPTION_HIGH / 2 - 26, 29, normal, SOFT_LETTERS, Paint.Align.LEFT);
+            }
+            if (!options.isMarked(i)) continue;
+            fill(DOT);
+            canvas.drawCircle(right - 70, middle, 10, paint);
+        }
     }
 
     /** How much is seen of what belongs to a tile. Only one at a time, so that no letters lie on others. */
@@ -478,10 +540,12 @@ final class RowMenu extends Menu {
         float top = Math.round(ROW_Y + open * DOWN + page * (ofWhole ? 510 : -720) - slide);
         if (top + BIG + BAR < 0 || top > 1080) return;
         float position = placePosition[TILES];
-        for (int i = 0; i < tiles.size(); i++) {
+        // The chosen one is the last, because the others go under it while it is moved to another place
+        for (int n = 0; n <= tiles.size(); n++) {
+            int i = n < tiles.size() ? n : place[TILES];
+            if (n == place[TILES]) continue;
             float left = leftOf(i, width) + Math.round(come * 260 * (i - position + 1.5f));
-            if (left + BIG < 0) continue;
-            if (left > width) break;
+            if (left + BIG < 0 || left > width) continue;
             float chosen = close(i, position) * (1 - open), size = Math.round(mix(SMALL, BIG, chosen)), bar = Math.round(BAR * chosen);
             Tile tile = tiles.get(i);
             drawTile(canvas, tile, left, top, size, chosen);
@@ -494,6 +558,20 @@ final class RowMenu extends Menu {
             spot.set(left, top, left + size, top + size);
             float light = 0.9f + 0.1f * (float) Math.sin(now / 600.0);
             drawFrame(canvas, left, top, left + size, top + size + bar, chosen * light);
+            if (options.carrying) drawCarried(canvas, left - 24, left + size + 24, top + size / 2);
+        }
+    }
+
+    /** An arrow on both sides of the app that is moved to another place. */
+    private void drawCarried(Canvas canvas, float left, float right, float y) {
+        fill(BAR_COLOUR);
+        canvas.drawCircle(left, y, 34, paint);
+        canvas.drawCircle(right, y, 34, paint);
+        stroke(LETTERS, 6);
+        for (int side = -1; side <= 1; side += 2) {
+            float x = side < 0 ? left : right;
+            canvas.drawLine(x - side * 6, y - 14, x + side * 8, y, paint);
+            canvas.drawLine(x + side * 8, y, x - side * 6, y + 14, paint);
         }
     }
 
@@ -501,7 +579,7 @@ final class RowMenu extends Menu {
 
     private float leftOf(int tile, float width) {
         // How many places it is away from the chosen one, in between while moving
-        float away = tile - placePosition[TILES], left;
+        float away = tile - placePosition[TILES] + shift(TILES, tile), left;
         if (away >= 1) left = NEXT_X + (away - 1) * GAP;
         else if (away <= -1) left = BEFORE_X + (away + 1) * GAP;
         else left = mix(BIG_X, away > 0 ? NEXT_X : BEFORE_X, Math.abs(away));
@@ -544,7 +622,7 @@ final class RowMenu extends Menu {
         canvas.drawRect(left, top, left + size, top + high, paint);
         float seen = Math.max(0, chosen * 3 - 2), x = left + size / 2;
         if (tile.item.picture != null) {
-            drawText(canvas, start, x, top + high / 2 + 11, 33, normal, fade(LETTERS, seen), Paint.Align.CENTER);
+            drawText(canvas, options.carrying ? move : start, x, top + high / 2 + 11, 33, normal, fade(LETTERS, seen), Paint.Align.CENTER);
         } else if (!tile.items.isEmpty()) {
             fill(fade(Color.WHITE, seen));
             drawInto(canvas, arrow, x - 14, top + high / 2 - 18, x + 14, top + high / 2 + 18);
@@ -590,6 +668,8 @@ final class RowMenu extends Menu {
             drawText(canvas, fit(TITLE, tile.item.name, NAME_SIZE, room), x, y, NAME_SIZE, thin, fade(LETTERS, seen), Paint.Align.LEFT);
             drawText(canvas, tile.about, x + 3, y + KIND_Y - NAME_Y, KIND_SIZE, normal,
                     fade(SOFT_LETTERS, seen * Math.max(0, 1 - 3 * page)), Paint.Align.LEFT);
+            if (i != place[TILES] || page > 0 || !canArrange()) continue;
+            drawText(canvas, options.carrying ? carry : hold, width - SIDE, y + KIND_Y - NAME_Y, KIND_SIZE, normal, fade(SOFT_LETTERS, seen), Paint.Align.RIGHT);
         }
         if (page == 0) return;
         if (ofWhole) drawText(canvas, whole.item.name, SIDE_X, TITLE_Y, NAME_SIZE, thin, fade(LETTERS, page), Paint.Align.LEFT);

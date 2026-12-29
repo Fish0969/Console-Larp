@@ -69,8 +69,10 @@ public final class ConsoleLarp {
                     ps3(4, "Pink", 0xEC8FC0), ps3(5, "Green", 0x2F8E2B), ps3(6, "Lavender", 0x9C7FD0), ps3(7, "Turquoise", 0x1FB596),
                     ps3(8, "Deep blue", 0x2F5FD0), ps3(9, "Violet", 0xA94FB8), ps3(10, "Orange", 0xE87A33), ps3(11, "Brown", 0x86603F),
                     ps3(12, "Red", 0xD9463F), menu("PS4 interface", "PS4", 7, 0), menu("PS5 interface", "PS5", 8, 0)),
-            List.of(menu("Switch interface", "Black", 1, 1), menu("Switch interface", "White", 1, 0)),
-            List.of(menu("Xbox 360 interface", "2005", 4, 0), menu("Xbox 360 interface", "2008", 3, 0), menu("Xbox 360 interface", "2011", 2, 0)));
+            List.of(menu("Steam Deck interface", "Steam Deck", 12, 0), menu("Wii interface", "Wii", 10, 0), menu("Switch interface", "Switch black", 1, 1),
+                    menu("Switch interface", "Switch white", 1, 0)),
+            List.of(menu("Xbox interface", "2001", 9, 0), menu("Xbox 360 interface", "2005", 4, 0), menu("Xbox 360 interface", "2008", 3, 0), menu("Xbox 360 interface", "2011", 2, 0),
+                    menu("Xbox Series interface", "Series S", 11, 1), menu("Xbox Series interface", "Series X", 11, 0)));
     private static final Color BACK = new Color(0x17181A), BOX = new Color(0x26282B), LIGHT_BOX = new Color(0x3A3D41);
     private static final Color TEXT = new Color(0xE8EAE8), GREY = new Color(0x9A9DA0), FRAME = new Color(0xF0F2F0);
     private static final Color GREEN = new Color(0x62B81F), YELLOW = new Color(0xE8B01E);
@@ -432,7 +434,7 @@ public final class ConsoleLarp {
         if (ready && look.adsAreOff()) {
             noAds.set(true, true, "Off: everything comes back as it was.");
         } else if (!ready || look.hasGoogleHome() || !look.only(ADS, false).isEmpty()) {
-            noAds.set(ready, false, "On: no ads on the normal home screen. Works without the menu.");
+            noAds.set(ready, false, "No ads on the home screen, even with the menu off.");
         } else {
             noAds.set(false, false, "This TV has nothing that we know to bring ads.");
         }
@@ -544,7 +546,7 @@ public final class ConsoleLarp {
         /** The one of each name that was shown last. */
         private final Map<String, Version> last = new LinkedHashMap<>();
         private final Face face = new Face();
-        private final JPanel names = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, GAP, 0)));
+        private final JPanel names = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, GAP, 3)));
         private final JPanel dots = clear(new JPanel(new GridLayout(1, 0)));
 
         Card(List<Version> versions) {
@@ -603,7 +605,8 @@ public final class ConsoleLarp {
             face.setBounds(left, top, wide, high + NAME_HIGH);
             int needed = Math.max(names.getPreferredSize().width, 28 * dots.getComponentCount());
             int row = Math.max(GAP, Math.min(left + EDGE, getWidth() - needed));
-            names.setBounds(row - GAP, top + high + NAME_HIGH, getWidth() - row + GAP, ROW_HIGH);
+            // In a small window the names need two rows, the second one is where the dots are in the others
+            names.setBounds(row - GAP, top + high + NAME_HIGH - 5, getWidth() - row + GAP, (dots.isVisible() ? 1 : 2) * ROW_HIGH + 4);
             dots.setBounds(row - 5, top + high + NAME_HIGH + ROW_HIGH, Math.min(getWidth() - row, 28 * dots.getComponentCount()), ROW_HIGH);
         }
     }

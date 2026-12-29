@@ -12,6 +12,18 @@ page_back      navigation_backward-selection-minimal
 channel_move   navigation_transition-right and ui_tap-variant-01
 channel_open   state-change_confirm-up
 channel_back   state-change_confirm-down
+orb_move       ui_lock and navigation_transition-left
+orb_open       ui_unlock and navigation_transition-right
+orb_back       ui_lock and navigation_transition-left
+grid_move      navigation_hover-tap
+grid_open      notification_simple-01 and navigation_forward-selection
+grid_back      navigation-cancel
+shelf_move     ui_tap-variant-04 and navigation_hover-tap
+shelf_open     navigation_forward-selection and ui_unlock
+shelf_back     navigation_backward-selection and ui_lock
+poster_move    ui_lock and navigation_hover-tap
+poster_open    navigation_unavailable-selection and navigation_forward-selection-minimal
+poster_back    navigation-cancel and navigation_backward-selection-minimal
 
-Changes: made mono, cut at both ends, some made faster and higher, two mixed into one, their loudness changed,
+Changes: made mono, cut at both ends, some made faster or slower, where two are named mixed into one, their loudness changed,
 and converted to Ogg Vorbis.

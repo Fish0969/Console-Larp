@@ -27,6 +27,8 @@ abstract class ScoreMenu extends Menu {
     private static final float PILL_Y = 925, PILL_HIGH = 116, PILL_TITLE = 36, PILL_LINE = 31;
     private static final int PILL = 0xF22A2D30, PILL_EDGE = 0xFF74797C, PILL_RING = 0xFF9BDB3F;
     private static final int MOST_NEWS = 5;
+    /** The plate with what can be done with an app, see drawSheet. */
+    private static final float OPTIONS_WIDE = 560, OPTION_HIGH = 74, ORDER_HIGH = 70;
     // In seconds: how long each of the news is seen, how long the change takes, and how long the list of the achievements needs to come
     private static final float NEWS_TIME = 5, NEWS_MOVE = 0.45f, OPEN_MOVE = 0.45f;
 
@@ -75,6 +77,9 @@ abstract class ScoreMenu extends Menu {
     /** True while the list of the achievements is open, and how far it has come, from 0 to 1. */
     boolean inside;
     float opened;
+
+    /** The app that opens now, with its colours. */
+    private Bitmap launched, launchedColours;
 
     private Note told;
     private String toldTitle, toldLine;
@@ -155,20 +160,6 @@ abstract class ScoreMenu extends Menu {
             default:
                 return item.about;
         }
-    }
-
-    /** Cuts a sentence into lines, with the font and the size that text has now. The last one can end with dots. */
-    final String[] wrap(String words, float wide, int most) {
-        List<String> lines = new ArrayList<>();
-        while (lines.size() < most - 1 && text.measureText(words) > wide) {
-            int end = words.lastIndexOf(' ');
-            while (end > 0 && text.measureText(words.substring(0, end)) > wide) end = words.lastIndexOf(' ', end - 1);
-            if (end <= 0) break;
-            lines.add(words.substring(0, end));
-            words = words.substring(end + 1);
-        }
-        lines.add(shorten(words, wide));
-        return lines.toArray(new String[0]);
     }
 
     /** The apps that were opened last come first, then the others, videos first because this is a TV. Without the store. */
@@ -253,6 +244,82 @@ abstract class ScoreMenu extends Menu {
     final void drawLight(Canvas canvas, float x, float y, float wide, float high, int colour) {
         fill(colour);
         drawInto(canvas, glow, x - wide / 2, y - high / 2, x + wide / 2, y + high / 2);
+    }
+
+    /** From the left, around x, or up to x. @return how wide it is */
+    final float write(Canvas canvas, String words, float x, float y, float size, Typeface face, int colour, Paint.Align align) {
+        text.setTypeface(face);
+        text.setTextSize(size);
+        text.setTextAlign(align);
+        text.setColor(colour);
+        canvas.drawText(words, x, y, text);
+        return text.measureText(words);
+    }
+
+    /** From the left, and never wider than this. */
+    final void write(Canvas canvas, String words, float x, float y, float size, Typeface face, int colour, float wide) {
+        text.setTypeface(face);
+        text.setTextSize(size);
+        write(canvas, shorten(words, wide), x, y, size, face, colour, Paint.Align.LEFT);
+    }
+
+    /** An arrow on both sides of an app that is moved. */
+    final void drawArrows(Canvas canvas, float left, float right, float y, int colour) {
+        for (int side = -1; side <= 1; side += 2) {
+            float x = side < 0 ? left - 5 : right + 5;
+            fill(colour);
+            canvas.drawCircle(x, y, 23, paint);
+            stroke(Color.WHITE, 4.5f);
+            canvas.drawLine(x - side * 4, y - 9, x + side * 5, y, paint);
+            canvas.drawLine(x + side * 5, y, x - side * 4, y + 9, paint);
+        }
+    }
+
+    /** What can be done with an app: a plate in the middle, with a line around the chosen one. */
+    final void drawSheet(Canvas canvas, float width, float corner, int plate, int words, int quiet, int mark) {
+        int layer = canvas.saveLayerAlpha(0, 0, width, 1080, (int) (255 * options.seen));
+        fill(0xB0000000);
+        canvas.drawRect(0, 0, width, 1080, paint);
+        float high = 146 + options.down(options.rows.size(), OPTION_HIGH, ORDER_HIGH);
+        float left = (width - OPTIONS_WIDE) / 2, right = left + OPTIONS_WIDE, top = (1080 - high) / 2 + 30 * (1 - options.seen);
+        fill(plate);
+        canvas.drawRoundRect(left, top, right, top + high, corner, corner, paint);
+        write(canvas, options.app.name, left + 40, top + 72, 36, normal, words, OPTIONS_WIDE - 80f);
+        top += 118;
+        for (int i = 0; i < options.rows.size(); i++) {
+            float y = top + options.down(i, OPTION_HIGH, ORDER_HIGH);
+            write(canvas, options.name(i), left + 44, y + 47, 29, normal, words, Paint.Align.LEFT);
+            if (options.rows.get(i) == Options.LAST_OPENED) write(canvas, getContext().getString(R.string.order), left + 40, y - 20, 24, normal, quiet, Paint.Align.LEFT);
+            if (!options.isMarked(i)) continue;
+            fill(mark);
+            canvas.drawCircle(right - 60, y + 36, 8, paint);
+        }
+        float y = top + options.down(options.position, OPTION_HIGH, ORDER_HIGH);
+        stroke(mark, 4.5f);
+        canvas.drawRoundRect(left + 24, y + 5, right - 24, y + OPTION_HIGH - 5, corner, corner, paint);
+        canvas.restoreToCount(layer);
+    }
+
+    /** Opens an app or a settings page, and remembers how an app looks for drawLaunch. */
+    final void launch(Apps.Item item) {
+        launched = item.about == null ? item.picture.bitmap : null;
+        if (launched != null) launchedColours = coloursOf(launched);
+        open(item);
+    }
+
+    /** The colours of the app fill the screen, with its picture in the middle. */
+    final void drawLaunch(Canvas canvas, float width, float gone) {
+        float way = ease(gone);
+        if (launched != null) {
+            fill(fade(Color.WHITE, way));
+            drawInto(canvas, launchedColours, 0, 0, width, 1080);
+        }
+        fill(fade(Color.BLACK, launched == null ? way : 0.35f * way));
+        canvas.drawRect(0, 0, width, 1080, paint);
+        if (launched == null) return;
+        float half = (isBanner(launched) ? 320 : 150) * (0.9f + 0.1f * way), high = half * launched.getHeight() / launched.getWidth();
+        fill(fade(Color.WHITE, way));
+        drawInto(canvas, launched, width / 2 - half, 540 - high, width / 2 + half, 540 + high);
     }
 
     /** First its round part comes, then it opens to both sides. */

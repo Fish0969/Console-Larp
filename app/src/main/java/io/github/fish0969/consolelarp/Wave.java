@@ -25,12 +25,14 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
     /** After this many seconds every movement is back where it started: 100 times 2 pi. */
     private static final double LOOP = 628.3185;
 
-    private int sky, wave, bands;
+    private int sky, wave, bands, folds;
     // Set by the main thread, read by the one that draws
-    private volatile boolean withBands;
-    private volatile float[] colours = Sky.of(false, 0);
+    private volatile int look;
+    private volatile float[] colours = Sky.of(Sky.ON_SILK, 0);
     private int grid, triangles;
-    private int height = 1080;
+    /** The glass machine, made when it is seen for the first time. */
+    private int orb, orbPoints, orbCorners, orbSize;
+    private int width = 1920, height = 1080;
     /** How often the silk is drawn, each time a bit higher, to get smooth edges. */
     private int layers = 1;
 
@@ -42,10 +44,10 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
         setRenderer(this);
     }
 
-    /** @param withBands a wide ribbon of light instead of the silk, @param colour one of those in Sky */
-    void setLook(boolean withBands, int colour) {
-        this.withBands = withBands;
-        colours = Sky.of(withBands, colour);
+    /** @param look what lies on the sky, and @param colour its colour, both as in Sky */
+    void setLook(int look, int colour) {
+        this.look = look;
+        colours = Sky.of(look, colour);
     }
 
     @Override
@@ -77,6 +79,8 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
         sky = program("sky");
         wave = program("wave");
         bands = program("bands");
+        folds = program("folds");
+        orbSize = 0;
 
         ByteBuffer points = buffer((ALONG + 1) * (ACROSS + 1) * 2 * 4);
         for (int y = 0; y <= ACROSS; y++) {
@@ -100,6 +104,7 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
     @Override
     public void onSurfaceChanged(GL10 unused, int width, int height) {
         GLES20.glViewport(0, 0, width, height);
+        this.width = width;
         this.height = height;
     }
 
@@ -108,20 +113,70 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
         float time = (float) (SystemClock.uptimeMillis() / 1000.0 % LOOP);
         GLES20.glDisable(GLES20.GL_BLEND);
         draw(sky, time, 0, 1);
-        // The silk and the bands only add light
-        int light = withBands ? bands : wave;
         GLES20.glEnable(GLES20.GL_BLEND);
+        if (look == Sky.ON_ORB) {
+            if (orbSize == 0) makeOrb();
+            // The glass adds light too, but it can also cover something
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            for (int i = 0; i < layers; i++) drawOrb(time, i * 2f / layers / height, 1f / layers);
+            return;
+        }
+        if (look == Sky.ON_FOLDS) {
+            // They cover each other, and their edges are soft without help
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            draw(folds, time, 0, 1);
+            return;
+        }
+        // The silk and the bands only add light
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE);
-        for (int i = 0; i < layers; i++) draw(light, time, i * 2f / layers / height, 1f / layers);
+        for (int i = 0; i < layers; i++) draw(look == Sky.ON_BANDS ? bands : wave, time, i * 2f / layers / height, 1f / layers);
+    }
+
+    private void makeOrb() {
+        orb = program("orb");
+        Orb body = new Orb();
+        ByteBuffer points = buffer(body.points.length * 4), corners = buffer(body.corners.length * 2);
+        points.asFloatBuffer().put(body.points);
+        corners.asShortBuffer().put(body.corners);
+        int[] ids = new int[2];
+        GLES20.glGenBuffers(2, ids, 0);
+        orbPoints = upload(GLES20.GL_ARRAY_BUFFER, ids[0], points);
+        orbCorners = upload(GLES20.GL_ELEMENT_ARRAY_BUFFER, ids[1], corners);
+        orbSize = body.corners.length;
+    }
+
+    private void drawOrb(float time, float up, float light) {
+        if (orb == 0) return;
+        use(orb, time, up, light);
+        float half = 540f * width / height;
+        GLES20.glUniform4f(GLES20.glGetUniformLocation(orb, "uOrb"), Orb.depth, Orb.start, half, Orb.fit(half));
+        GLES20.glUniform3fv(GLES20.glGetUniformLocation(orb, "uBall"), 1, Orb.ball(Orb.depth), 0);
+        GLES20.glUniform4f(GLES20.glGetUniformLocation(orb, "uList"), Orb.count, Orb.position, Orb.gap(Orb.count), Orb.RING);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, orbPoints);
+        int from = 0;
+        for (String name : new String[]{"aPlace", "aSide", "aKind"}) {
+            int place = GLES20.glGetAttribLocation(orb, name), size = name.equals("aKind") ? 2 : 3;
+            GLES20.glEnableVertexAttribArray(place);
+            GLES20.glVertexAttribPointer(place, size, GLES20.GL_FLOAT, false, Orb.NUMBERS * 4, from * 4);
+            from += size;
+        }
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, orbCorners);
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, orbSize, GLES20.GL_UNSIGNED_SHORT, 0);
     }
 
     /** @param up how much higher, @param light how much of the light */
-    private void draw(int program, float time, float up, float light) {
-        if (program == 0) return; // this chip cannot do it, the rest still looks fine
+    private static void use(int program, float time, float up, float light) {
         GLES20.glUseProgram(program);
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uTime"), time);
         GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uLayer"), up, light);
-        if (program == sky) GLES20.glUniform3fv(GLES20.glGetUniformLocation(program, "uSky"), 12, colours, 0);
+    }
+
+    private void draw(int program, float time, float up, float light) {
+        if (program == 0) return; // this chip cannot do it, the rest still looks fine
+        use(program, time, up, light);
+        float[] now = colours; // The main thread can change it at any time
+        if (program == sky) GLES20.glUniform3fv(GLES20.glGetUniformLocation(program, "uSky"), 12, now, 0);
+        if (program == folds && now.length > 36) GLES20.glUniform3fv(GLES20.glGetUniformLocation(program, "uFold"), 3, now, 36);
         int place = GLES20.glGetAttribLocation(program, "aGrid");
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, grid);
         GLES20.glEnableVertexAttribArray(place);

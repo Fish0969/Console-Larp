@@ -1,5 +1,6 @@
 package io.github.fish0969.consolelarp;
 
+import java.text.Collator;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -17,7 +18,7 @@ final class Facts {
     /** The trophies of the whole TV: a name for saving, the grade, and how much of it is needed. Texts are in Tv. */
     static final Object[][] RULES = {
             {"hello", BRONZE, 1}, {"explorer", BRONZE, 5}, {"early", BRONZE, 1}, {"night", BRONZE, 1}, {"habit", BRONZE, 7},
-            {"globe", SILVER, 15}, {"collector", SILVER, 25}, {"styles", SILVER, 9}, {"busy", SILVER, 100},
+            {"globe", SILVER, 15}, {"collector", SILVER, 25}, {"styles", SILVER, 13}, {"busy", SILVER, 100},
             {"friend", GOLD, 100}, {"unstoppable", GOLD, 1000}, {"master", PLATINUM, 11}};
     /** Every app has these five: how often it has to be opened, and the grade. */
     static final int[] STEPS = {1, 5, 20, 50, 100}, STEP_GRADES = {BRONZE, BRONZE, SILVER, GOLD, PLATINUM};
@@ -43,6 +44,27 @@ final class Facts {
     /** How often something was opened, on how many days, and how many styles were tried. */
     int opened, days, styles;
     boolean early, night;
+
+    /** How the apps are sorted: the last opened first, by their names, or in the own order of the user. Options has the same order. */
+    static final int BY_TIME = 0, BY_NAME = 1, OWN = 2;
+    int order;
+    /** The ids of all apps in the own order, empty when there never was one. */
+    final List<String> own = new ArrayList<>();
+    private final Collator alphabet = Collator.getInstance();
+
+    /** Which of two apps comes first. New apps are not in the own order yet, so they are at its end. */
+    int compare(String id, String name, String otherId, String otherName) {
+        if (order == BY_NAME) return alphabet.compare(name, otherName);
+        int here = own.indexOf(id), there = own.indexOf(otherId);
+        if (order == OWN && here != there) return here < 0 ? 1 : there < 0 ? -1 : here - there;
+        return Long.compare(app(otherId).last, app(id).last);
+    }
+
+    /** Puts an app beside another one in the own order, or at the beginning when there is no other one. */
+    void put(String id, String beside, boolean after) {
+        own.remove(id);
+        own.add(beside == null ? 0 : own.indexOf(beside) + (after ? 1 : 0), id);
+    }
 
     static final class News {
         String id;

@@ -118,7 +118,7 @@
     <string name="trophy_collector">Collector</string>
     <string name="trophy_collector_about">Have 25 apps installed.</string>
     <string name="trophy_styles">Time Traveller</string>
-    <string name="trophy_styles_about">Try all 9 menu styles.</string>
+    <string name="trophy_styles_about">Try all 13 menu styles.</string>
     <string name="trophy_busy">Busy Thumbs</string>
     <string name="trophy_busy_about">Open apps 100 times.</string>
     <string name="trophy_friend">Old Friend</string>
@@ -139,6 +139,9 @@
     <string name="good_afternoon">Good afternoon</string>
     <string name="good_evening">Good evening</string>
     <string name="console_storage">Console Storage</string>
+    <string name="menu">Menu</string>
+    <string name="memory_total">Total memory</string>
+    <string name="memory_free">Available memory</string>
     <string name="internet">Internet</string>
     <string name="media_gallery">Media Gallery</string>
     <string name="apps_installed">%d apps installed</string>
@@ -158,6 +161,25 @@
     <string name="blocks">%d Blocks</string>
     <string name="system_configuration">System Configuration</string>
     <string name="free">%s Free</string>
+    <!-- The options of an app, when OK is held -->
+    <string name="hold_ok">Hold OK for options</string>
+    <string name="option_move">Move</string>
+    <string name="option_first">Put First</string>
+    <string name="order">Sort Apps</string>
+    <string name="order_last">Last Opened First</string>
+    <string name="order_names">A to Z</string>
+    <string name="order_own">My Order</string>
+    <string name="carry">Left and right move it, OK puts it down</string>
+    <!-- The menu with the shelves -->
+    <string name="browse_apps">Browse your apps</string>
+    <string name="entertainment">Entertainment</string>
+    <string name="games_and_apps">Games and Apps</string>
+    <string name="more_in_store">See more in the Store</string>
+    <!-- The menu with the posters -->
+    <string name="recent_apps">Recent Apps</string>
+    <string name="new_to_library">New to Library</string>
+    <string name="hold">Hold OK</string>
+    <string name="options">Options</string>
     <!-- For the menus with achievements, and the one with the square apps -->
     <string name="fact">%1$s: %2$s</string>
     <string name="player">Player 1</string>

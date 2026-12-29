@@ -15,6 +15,21 @@ final class Sky {
             0.016f, 0.226f, 0.640f, 0.014f, 0.198f, 0.586f, 0.014f, 0.166f, 0.540f,
             0.036f, 0.266f, 0.690f, 0.036f, 0.252f, 0.650f, 0.036f, 0.214f, 0.590f};
 
+    /** The green cave, dark around the ball. */
+    private static final float[] CAVE = {
+            0.050f, 0.185f, 0.012f, -0.030f, -0.060f, -0.010f, 0.050f, 0.185f, 0.012f,
+            0.040f, 0.150f, 0.008f, -0.046f, -0.130f, -0.012f, 0.040f, 0.150f, 0.008f,
+            0.034f, 0.130f, 0.006f, -0.046f, -0.130f, -0.012f, 0.034f, 0.130f, 0.006f,
+            0.040f, 0.155f, 0.008f, -0.020f, -0.040f, -0.006f, 0.040f, 0.155f, 0.008f};
+
+    /** The folds, black or white: one colour for the whole sky, then the bright edge of a fold, its middle, and what it ends in. */
+    private static final float[][] FOLDS = {
+            {0.002f, 0.030f, 0.004f, 0.400f, 0.660f, 0.080f, 0.050f, 0.360f, 0.050f, 0.000f, 0.045f, 0.006f},
+            {0.895f, 0.915f, 0.910f, 1.000f, 1.000f, 1.000f, 0.690f, 0.860f, 0.700f, 0.880f, 0.910f, 0.895f}};
+
+    /** What lies on the sky: the silk, the wide ribbon of light, the glass machine in its cave, or the folds. */
+    static final int ON_SILK = 0, ON_BANDS = 1, ON_ORB = 2, ON_FOLDS = 3;
+
     /** What there is to choose from: how far the first colour is turned in degrees, how strong it is, and how bright. */
     private static final float[][] COLOURS = {
             {0, 1, 1}, // as measured
@@ -34,9 +49,15 @@ final class Sky {
 
     static final int COUNT = COLOURS.length;
 
-    /** @param bands true for the wide ribbon of light, false for the silk */
-    static float[] of(boolean bands, int colour) {
-        if (bands) return BANDS;
+    /** @param look what lies on it, @param colour only the silk and the folds have more than one. Those of the folds are at the end */
+    static float[] of(int look, int colour) {
+        if (look == ON_BANDS) return BANDS;
+        if (look == ON_ORB) return CAVE;
+        if (look == ON_FOLDS) {
+            float[] all = new float[SILK.length + 9];
+            for (int i = 0; i < all.length; i++) all[i] = FOLDS[colour][i < SILK.length ? i % 3 : i - SILK.length + 3];
+            return all;
+        }
         float[] turn = turn(colour, COLOURS[colour][2]);
         float[] sky = new float[SILK.length];
         for (int i = 0; i < sky.length; i++) {

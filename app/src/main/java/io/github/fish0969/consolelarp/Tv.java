@@ -12,6 +12,7 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 
 import java.io.File;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.List;
 import java.util.TimeZone;
@@ -91,6 +92,9 @@ final class Tv {
         facts.early = saved.getBoolean("early", false);
         facts.night = saved.getBoolean("night", false);
         facts.styles = Integer.bitCount(saved.getInt("styles", 0));
+        facts.order = saved.getInt("order", Facts.BY_TIME);
+        String own = saved.getString("own", "");
+        if (!own.isEmpty()) facts.own.addAll(Arrays.asList(own.split("\n")));
         addTrophies(context, facts);
 
         SharedPreferences.Editor editor = saved.edit();
@@ -139,6 +143,11 @@ final class Tv {
         if (hour < 5) editor.putBoolean("night", true);
         else if (hour < 8) editor.putBoolean("early", true);
         editor.apply();
+    }
+
+    /** Remembers how the apps are sorted. */
+    static void saveOrder(Context context, Facts facts) {
+        saved(context).edit().putInt("order", facts.order).putString("own", String.join("\n", facts.own)).apply();
     }
 
     static void tried(Context context, int style) {

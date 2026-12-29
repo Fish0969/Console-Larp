@@ -51,6 +51,7 @@ final class CoverMenu extends Menu {
     private static final float APP_CARD_Y = 800, APP_CARD_WIDE = 356, APP_CARD_HIGH = 226;
     // The pages with all apps, with the trophies and with the settings
     private static final float TITLE_Y = 152, KINDS_Y = 236, GRID_Y = 296, GRID_SIZE = 180, GRID_GAP = 208, INFO_Y = 980;
+    private static final float OPTIONS_WIDE = 520, OPTION_HIGH = 76, ORDER_HIGH = 78;
     private static final float LIST_Y = 218, LIST_WIDE = 480, LIST_HIGH = 108, CUP_HIGH = 124, CUP_GAP = 136;
 
     /** How many apps are in the first row, how many news there are, and how many seconds each one stays. */
@@ -92,11 +93,12 @@ final class CoverMenu extends Menu {
     private final Bitmap welcomeTile, libraryTile;
     private final String[] words;
     private final String libraryTitle, trophiesTitle, settingsTitle, enter;
+    private final String hold = say(R.string.hold_ok), carry = say(R.string.carry), order = say(R.string.order);
 
     private final Map<String, Apps.Item> items = new HashMap<>();
     private final Map<Apps.Item, Bitmap> tiles = new HashMap<>();
     private final Map<Apps.Item, Apps.Column> kinds = new HashMap<>();
-    /** All apps, the ones that were opened last at the beginning, and all settings pages. */
+    /** All apps in the chosen order (the last opened first, if nobody changed it), and all settings pages. */
     private final List<Apps.Item> recent = new ArrayList<>(), pages = new ArrayList<>();
     private List<Facts.Trophy> earned = new ArrayList<>();
     /** How much all apps need together. */
@@ -245,7 +247,7 @@ final class CoverMenu extends Menu {
                 tiles.put(item, drawTile(item));
             }
         }
-        recent.sort((a, b) -> Long.compare(facts.app(b.id).last, facts.app(a.id).last));
+        recent.sort((a, b) -> facts.compare(a.id, a.name, b.id, b.name));
         earned = facts.earned();
         counts = Facts.count(earned);
         for (int i = 0; i < counts.length; i++) countTexts[i] = String.valueOf(counts[i]);
@@ -614,6 +616,37 @@ final class CoverMenu extends Menu {
         super.press();
     }
 
+    // ---- The order of the apps ----
+
+    @Override
+    boolean canArrange() {
+        return !lines.isEmpty() && !word && (isRow(line) || line == GRID) && isApp(chosen());
+    }
+
+    @Override
+    boolean canCarry() {
+        return isRow(line);
+    }
+
+    @Override
+    List<Apps.Item> sortedApps() {
+        return recent;
+    }
+
+    @Override
+    void arranged(String stayOn) {
+        Apps.Item before = tile();
+        recent.sort((a, b) -> facts.compare(a.id, a.name, b.id, b.name));
+        for (int index : new int[]{HOME, GAMES, MEDIA, GRID}) {
+            String id = index == line ? stayOn : lines.get(index).isEmpty() ? "" : lines.get(index).get(place[index]).id;
+            lines.set(index, itemsOf(index));
+            jump(index, find(index, id, 0));
+        }
+        if (!tile().id.equals(before.id)) newCards();
+        else if (shown == before) shown = tile();
+        detail = null;
+    }
+
     /** The id of the app that a trophy is from, or nothing when it is one of the whole system. */
     private String ownerOf(Facts.Trophy trophy) {
         for (Map.Entry<String, Facts.App> app : facts.apps.entrySet()) if (app.getValue().trophies.contains(trophy)) return app.getKey();
@@ -829,14 +862,53 @@ final class CoverMenu extends Menu {
             drawCards(canvas, width, shine);
             canvas.restore();
         }
-        if (over <= 0.5f) return;
-        see = 2 * over - 1;
-        canvas.save();
-        canvas.translate(0, 120 * (1 - over));
-        if (pageDrawn == LIBRARY) drawLibrary(canvas, width, shine);
-        else drawList(canvas, width, shine);
-        canvas.restore();
+        if (over > 0.5f) {
+            see = 2 * over - 1;
+            canvas.save();
+            canvas.translate(0, 120 * (1 - over));
+            if (pageDrawn == LIBRARY) drawLibrary(canvas, width, shine);
+            else drawList(canvas, width, shine);
+            canvas.restore();
+        }
+        see = options.seen;
+        if (see > 0) drawOptions(canvas, width);
         see = 1;
+    }
+
+    /** A card beside the chosen app, with one line for everything that can be done. */
+    private void drawOptions(Canvas canvas, float width) {
+        fill(in(0x99000000, 1));
+        canvas.drawRect(0, 0, width, 1080, paint);
+        boolean grid = page == LIBRARY;
+        float high = options.down(options.rows.size(), OPTION_HIGH, ORDER_HIGH) + 32;
+        float left = grid ? pageFrame.right + 28 : TILE_X + TILE_SIZE + 28, top = grid ? pageFrame.top - soft[PAGE_SCROLL] : TILE_Y;
+        if (left + OPTIONS_WIDE > width - 40) left = pageFrame.left - 28 - OPTIONS_WIDE;
+        top = Math.min(top, 1040 - high);
+        // The app itself stays bright
+        fill(in(WHITE, 1));
+        Bitmap tile = tiles.get(options.app);
+        if (grid) drawInto(canvas, tile, pageFrame.left, pageFrame.top - soft[PAGE_SCROLL], pageFrame.right, pageFrame.bottom - soft[PAGE_SCROLL]);
+        else drawInto(canvas, tile, TILE_X, TILE_Y, TILE_X + TILE_SIZE, TILE_Y + TILE_SIZE);
+        left -= 40 * (1 - see);
+        plate(canvas, left, top, left + OPTIONS_WIDE, top + high, 28, 0xFF20242F);
+        float y = top + 16 + options.down(options.position, OPTION_HIGH, ORDER_HIGH);
+        plate(canvas, left + 16, y, left + OPTIONS_WIDE - 16, y + OPTION_HIGH, 16, 0xFF3A4052);
+        box.set(left + 21, y + 5, left + OPTIONS_WIDE - 21, y + OPTION_HIGH - 5);
+        ring(canvas, box, 12, 1, 0);
+        for (int i = 0; i < options.rows.size(); i++) {
+            float middle = top + 16 + options.down(i, OPTION_HIGH, ORDER_HIGH) + OPTION_HIGH / 2;
+            write(canvas, options.name(i), left + 48, middle + 12, 34, plain, WHITE);
+            if (options.rows.get(i) == Options.LAST_OPENED) {
+                fill(in(0x30FFFFFF, 1));
+                canvas.drawRect(left + 32, middle - OPTION_HIGH / 2 - 72, left + OPTIONS_WIDE - 32, middle - OPTION_HIGH / 2 - 70, paint);
+                write(canvas, order, left + 48, middle - OPTION_HIGH / 2 - 18, 27, plain, GREY);
+            }
+            if (!options.isMarked(i)) continue;
+            stroke(in(WHITE, 1), 5);
+            float x = left + OPTIONS_WIDE - 76;
+            canvas.drawLine(x, middle + 1, x + 9, middle + 10, paint);
+            canvas.drawLine(x + 9, middle + 10, x + 27, middle - 10, paint);
+        }
     }
 
     /** A colour that is as clear as the part of the screen that is drawn now. */
@@ -932,13 +1004,16 @@ final class CoverMenu extends Menu {
     private void drawRow(Canvas canvas, int index, float width, float there, float shine) {
         List<Apps.Item> row = lines.get(index);
         float position = placePosition[index], aside = (index - soft[ROW]) * 200;
-        for (int i = Math.max(0, (int) position - 3); i < row.size(); i++) {
-            float away = i - position, chosen = close(i, position);
+        // The chosen one is the last, because the others go under it while it is moved to another place
+        for (int n = Math.max(0, (int) position - 4); n <= row.size(); n++) {
+            int i = n < row.size() ? n : place[index];
+            if (n == place[index]) continue;
+            float away = i - position + shift(index, i), chosen = close(i, position);
             // At the start they come in from the right, one after the other
             float come = started == 1 ? 1 : CoverArt.soft(started * 2.6f - 0.9f - 0.09f * Math.max(0, away));
             float x = (away <= 0 ? TILE_X + away * SMALL_GAP : away < 1 ? mix(TILE_X, SMALL_X, away) : SMALL_X + (away - 1) * SMALL_GAP)
                     + aside + 260 * (1 - come);
-            if (x > width) break;
+            if (x > width) continue;
             float size = mix(SMALL_SIZE, TILE_SIZE, chosen), y = TILE_Y, alpha = there * come;
             fill(in(WHITE, alpha));
             drawInto(canvas, tiles.get(row.get(i)), x, y, x + size, y + size);
@@ -949,6 +1024,7 @@ final class CoverMenu extends Menu {
                 drawInto(canvas, frame, x - edge, y - edge, x + size + edge, y + size + edge);
                 fill(in(WHITE, framed * shine));
                 drawInto(canvas, frameLight, x - edge, y - edge, x + size + edge, y + size + edge);
+                if (options.carrying) drawCarried(canvas, x + size / 2, y + size / 2, size / 2 + 14);
             }
             // Only when it has nearly arrived, so that no name is ever under the next tile
             if (chosen > 0.8f) {
@@ -961,6 +1037,18 @@ final class CoverMenu extends Menu {
                 write(canvas, namedText, x + size + SMALL_X - TILE_X - TILE_SIZE, NAME_Y, NAME_SIZE, light,
                         fade(WHITE, (chosen - 0.8f) / 0.2f * alpha));
             }
+        }
+    }
+
+    /** An arrow on both sides of the app that is moved to another place. */
+    private void drawCarried(Canvas canvas, float x, float y, float far) {
+        for (int side = -1; side <= 1; side += 2) {
+            float middle = x + side * far;
+            fill(in(WHITE, 1));
+            canvas.drawCircle(middle, y, 26, paint);
+            stroke(in(BUTTON_TEXT, 1), 5);
+            canvas.drawLine(middle - side * 5, y - 11, middle + side * 6, y, paint);
+            canvas.drawLine(middle + side * 6, y, middle - side * 5, y + 11, paint);
         }
     }
 
@@ -983,6 +1071,13 @@ final class CoverMenu extends Menu {
         plate(canvas, x, START_Y, x + wide, START_Y + START_HIGH, START_HIGH / 2, fade(WHITE, mix(0.16f, 0.96f, full) * seen));
         write(canvas, button, x + wide / 2, START_Y + START_HIGH / 2 + 12, 34, bold,
                 fade(full > 0.5f ? BUTTON_TEXT : WHITE, seen), Paint.Align.CENTER);
+        if (!isApp(shown)) return;
+        // The three dots, and how to get to what is behind them
+        float dots = x + wide + 24 + START_HIGH / 2, middle = START_Y + START_HIGH / 2;
+        plate(canvas, dots - START_HIGH / 2, START_Y, dots + START_HIGH / 2, START_Y + START_HIGH, START_HIGH / 2, fade(WHITE, 0.16f * seen));
+        fill(in(WHITE, seen));
+        for (int i = -1; i <= 1; i++) canvas.drawCircle(dots + i * 15, middle, 4.5f, paint);
+        write(canvas, options.carrying ? carry : hold, dots + START_HIGH / 2 + 24, middle + 10, 28, plain, fade(WHITE, 0.75f * full * seen));
     }
 
     // ---- Cards ----

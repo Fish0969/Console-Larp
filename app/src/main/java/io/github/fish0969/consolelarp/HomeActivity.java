@@ -24,9 +24,13 @@ import java.util.concurrent.Executors;
 public final class HomeActivity extends Activity implements InputManager.InputDeviceListener {
 
     /** The styles that showStyle knows, and how many colours each has. The program on the computer has the same list. */
-    private static final int[] COLOURS = {Sky.COUNT, 2, 1, 1, 1, 1, 1, 1, 1};
+    private static final int[] COLOURS = {Sky.COUNT, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1};
     /** The one with the row of big tiles, a wide ribbon of light flows behind it. */
     private static final int ROW = 7;
+    /** The one with the shelves, green or white folds move behind it. */
+    private static final int SHELF = 11;
+    /** The one with the glass ball, which is a body in space behind the menu. */
+    private static final int ORB = 9;
 
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private Sounds sounds;
@@ -95,7 +99,9 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
     private void showStyle() {
         String stayOn = null;
         if (menu != null) {
+            // An own page of a style, as its library, is somewhere else in the next one: then that starts at its beginning
             stayOn = menu.chosenId();
+            if (stayOn != null && stayOn.startsWith("own:")) stayOn = null;
             screen.removeView(menu);
         }
         switch (style) {
@@ -107,11 +113,15 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
             case 6: menu = new CubeMenu(this, this::open, sounds::move); break;
             case ROW: menu = new RowMenu(this, this::open, sounds::move); break;
             case 8: menu = new CoverMenu(this, this::open, sounds::move); break;
+            case ORB: menu = new OrbMenu(this, this::open, sounds::move); break;
+            case 10: menu = new GridMenu(this, this::open, sounds::move); break;
+            case SHELF: menu = new ShelfMenu(this, this::open, sounds::move, colour); break;
+            case 12: menu = new PosterMenu(this, this::open, sounds::move); break;
             default: menu = new CrossMenu(this, this::open, sounds::move, colour);
         }
-        // Only two styles have a moving background. Hidden, it does no work
-        wave.setLook(style == ROW, style == ROW ? 0 : colour);
-        wave.setVisibility(style == 0 || style == ROW ? View.VISIBLE : View.GONE);
+        // Only four styles have something from the graphics chip behind them. Hidden, it does no work
+        wave.setLook(style == ROW ? Sky.ON_BANDS : style == ORB ? Sky.ON_ORB : style == SHELF ? Sky.ON_FOLDS : Sky.ON_SILK, style == 0 || style == SHELF ? colour : 0);
+        wave.setVisibility(style == 0 || style == ROW || style == ORB || style == SHELF ? View.VISIBLE : View.GONE);
         screen.addView(menu);
         menu.requestFocus();
         // Its size already now, because it decides which apps are seen
@@ -182,7 +192,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
     @Override
     public void onBackPressed() {
         // There is nothing behind a home screen, so Back only closes us while we are a normal app
-        if (menu.back()) sounds.back();
+        if (menu.goBack()) sounds.back();
         else if (!isHomeScreen()) super.onBackPressed();
     }
 

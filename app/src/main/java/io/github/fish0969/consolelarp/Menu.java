@@ -54,6 +54,11 @@ abstract class Menu extends View {
     /** The line that the screen reader named last. */
     private int said;
 
+    /** How many milliseconds OK has to be held for the options of an app, and whether it is held now. */
+    private static final int HOLD = 400;
+    private boolean held;
+    final Options options = new Options(this);
+
     /** How long the short start of a style takes, and leaving for an app and coming back, in seconds. */
     private static final float LEAVE = 0.28f, RETURN = 0.35f;
     /** 1 when an app has taken the place of the menu, 0 when only the menu is there, in between on the way. */
@@ -84,7 +89,8 @@ abstract class Menu extends View {
     final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     final RectF box = new RectF();
-    private final Map<Integer, Bitmap> icons = new HashMap<>();
+    /** The same for all styles, so that a new style does not have to read them again. About 2 MB when all are there. */
+    private static final Map<Integer, Bitmap> icons = new HashMap<>();
 
     /** @param moved runs when something else is chosen with the remote control */
     Menu(Context context, Consumer<Apps.Item> open, Runnable moved) {
@@ -99,6 +105,7 @@ abstract class Menu extends View {
 
     final void load(List<Apps.Column> columns, Facts facts, String stayOn) {
         this.facts = facts;
+        options.close();
         setColumns(columns, stayOn);
     }
 
@@ -138,6 +145,7 @@ abstract class Menu extends View {
     final void setRunning(boolean running) {
         this.running = running;
         if (running) leaving = false;
+        held = false;
         lastFrame = SystemClock.uptimeMillis();
         minute = 0;
         invalidate();
@@ -249,19 +257,118 @@ abstract class Menu extends View {
         if (leaving && key != KeyEvent.KEYCODE_BACK) return true;
         started = 1; // Nobody has to wait for the start
         switch (key) {
-            case KeyEvent.KEYCODE_DPAD_LEFT: go(-1, 0); return true;
-            case KeyEvent.KEYCODE_DPAD_RIGHT: go(1, 0); return true;
-            case KeyEvent.KEYCODE_DPAD_UP: go(0, -1); return true;
-            case KeyEvent.KEYCODE_DPAD_DOWN: go(0, 1); return true;
-            case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_NUMPAD_ENTER:
-            case KeyEvent.KEYCODE_BUTTON_A:
-                // A held button repeats, but the app should start only once
-                if (event.getRepeatCount() == 0) press();
+            case KeyEvent.KEYCODE_DPAD_LEFT: step(-1, 0); return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: step(1, 0); return true;
+            case KeyEvent.KEYCODE_DPAD_UP: step(0, -1); return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN: step(0, 1); return true;
+            case KeyEvent.KEYCODE_MENU:
+                if (event.getRepeatCount() == 0 && !options.back() && canArrange()) options.show();
                 return true;
-            default: return super.onKeyDown(key, event);
+            default:
+                if (!isOk(key)) return super.onKeyDown(key, event);
+                // A held button repeats, but the app should start only once
+                if (event.getRepeatCount() == 0) {
+                    // Only where holding does something it has to wait until the button is let go
+                    held = !options.isOpen() && canArrange();
+                    if (!held) pressOk();
+                } else if (held && event.getEventTime() - event.getDownTime() >= HOLD) {
+                    held = false;
+                    options.show();
+                }
+                return true;
         }
+    }
+
+    @Override
+    public boolean onKeyUp(int key, KeyEvent event) {
+        if (!isOk(key)) return super.onKeyUp(key, event);
+        if (held) pressOk();
+        held = false;
+        return true;
+    }
+
+    private static boolean isOk(int key) {
+        return key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || key == KeyEvent.KEYCODE_BUTTON_A;
+    }
+
+    private void step(int x, int y) {
+        held = false;
+        if (!options.go(x, y)) go(x, y);
+    }
+
+    private void pressOk() {
+        if (!options.press()) press();
+    }
+
+    /** Back closes the options first. False when there is nothing to go back to. */
+    final boolean goBack() {
+        held = false;
+        return options.back() || back();
+    }
+
+    // ---- The order of the apps ----
+
+    /** Whether holding OK opens the options here. Only a style that draws them says yes, and only for an app. */
+    boolean canArrange() {
+        return false;
+    }
+
+    /** Whether the chosen app is in a row where left and right can move it. */
+    boolean canCarry() {
+        return false;
+    }
+
+    /** Moves the chosen app one place to the left or to the right in its row. */
+    final void carry(int step) {
+        List<Apps.Item> row = lines.get(line);
+        int to = place[line] + step;
+        if (to < 0 || to >= row.size() || !isApp(row.get(to))) return;
+        Apps.Item item = chosen(), other = row.get(to);
+        ownOrder();
+        facts.put(item.id, other.id, step > 0);
+        Tv.saveOrder(getContext(), facts);
+        arranged(item.id);
+        options.carried = step;
+        changed();
+    }
+
+    /** Does what was chosen in the options. */
+    final void arrange(int what) {
+        String id = chosen().id;
+        if (what == Options.MOVE) {
+            options.carrying = true;
+            ownOrder();
+        } else if (what == Options.FIRST) {
+            ownOrder();
+            facts.put(id, null, false);
+        } else {
+            if (what == Options.OWN) ownOrder();
+            facts.order = what - Options.LAST_OPENED;
+        }
+        Tv.saveOrder(getContext(), facts);
+        arranged(id);
+        changed();
+    }
+
+    /** The own order begins as the one that is seen now. An older one is kept, and new apps come to its end. */
+    private void ownOrder() {
+        for (Apps.Item app : sortedApps()) if (!facts.own.contains(app.id)) facts.own.add(app.id);
+        facts.order = Facts.OWN;
+    }
+
+    /** All apps in the order that is seen now. */
+    List<Apps.Item> sortedApps() {
+        return Collections.emptyList();
+    }
+
+    /** The order is another one now. @param stayOn the app that has to stay chosen */
+    void arranged(String stayOn) {
+    }
+
+    /** Settings pages and the things of a style itself are no apps. */
+    static boolean isApp(Apps.Item item) {
+        return item.about == null && !item.id.startsWith("own:");
     }
 
     final void move(int lineStep, int placeStep) {
@@ -279,8 +386,12 @@ abstract class Menu extends View {
 
     /** Has to run when something else is chosen. */
     final void changed() {
+        changed(spoken());
+    }
+
+    final void changed(String words) {
         moved.run();
-        announceForAccessibility(spoken()); // Everything is only drawn, so the screen reader has to be told
+        announceForAccessibility(words); // Everything is only drawn, so the screen reader has to be told
         invalidate();
     }
 
@@ -327,14 +438,16 @@ abstract class Menu extends View {
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (Math.max(Math.abs(x), Math.abs(y)) < step) break;
-                if (Math.abs(x) > Math.abs(y)) go(x < 0 ? 1 : -1, 0);
-                else go(0, y < 0 ? 1 : -1);
+                if (Math.abs(x) > Math.abs(y)) step(x < 0 ? 1 : -1, 0);
+                else step(0, y < 0 ? 1 : -1);
                 touchX = event.getX();
                 touchY = event.getY();
                 swiped = true;
                 break;
             case MotionEvent.ACTION_UP:
-                if (!swiped) performClick();
+                if (swiped) break;
+                if (event.getEventTime() - event.getDownTime() >= HOLD && !options.isOpen() && canArrange()) options.show();
+                else performClick();
                 break;
         }
         return true;
@@ -344,7 +457,7 @@ abstract class Menu extends View {
     public boolean performClick() {
         super.performClick();
         started = 1;
-        if (!leaving) press();
+        if (!leaving) pressOk();
         return true;
     }
 
@@ -355,7 +468,7 @@ abstract class Menu extends View {
         long now = SystemClock.uptimeMillis();
         float seconds = Math.min(0.1f, (now - lastFrame) / 1000f);
         lastFrame = now;
-        boolean moving = animate(seconds) | comeAndGo(seconds);
+        boolean moving = animate(seconds) | comeAndGo(seconds) | options.animate(seconds);
 
         float scale = getHeight() / 1080f;
         canvas.scale(scale, scale);
@@ -404,6 +517,13 @@ abstract class Menu extends View {
         return clock;
     }
 
+    /** While an app is moved to another place in its row: how many places the others still are away from theirs. */
+    final float shift(int row, int index) {
+        if (row != line || options.carried == 0 || index == place[row]) return 0;
+        // The one that it changed places with goes under it to the other side
+        return options.carried * (index == place[row] - (options.carried < 0 ? -1 : 1) ? 2 : 1);
+    }
+
     /** 1 for what is chosen, 0 for its neighbours, in between while moving. */
     static float close(int index, float position) {
         return Math.max(0, 1 - Math.abs(index - position));
@@ -415,6 +535,7 @@ abstract class Menu extends View {
 
     /** Only the shape, the colour comes when it is drawn. */
     final void loadIcon(int icon) {
+        if (icons.containsKey(icon)) return;
         Bitmap picture = BitmapFactory.decodeResource(getResources(), icon);
         // The wide ones are settings pages, here without their small wrench
         if (picture.getWidth() > picture.getHeight()) picture = Bitmap.createBitmap(picture, 119, 52, 180, 180);
@@ -445,7 +566,21 @@ abstract class Menu extends View {
         return TextUtils.ellipsize(name, text, wide, TextUtils.TruncateAt.END).toString();
     }
 
-    final void drawInto(Canvas canvas, Bitmap picture, float left, float top, float right, float bottom) {
+    /** Cuts a sentence into lines, with the font and the size that text has now. The last one can end with dots. */
+    final String[] wrap(String words, float wide, int most) {
+        List<String> lines = new ArrayList<>();
+        while (lines.size() < most - 1 && text.measureText(words) > wide) {
+            int end = words.lastIndexOf(' ');
+            while (end > 0 && text.measureText(words.substring(0, end)) > wide) end = words.lastIndexOf(' ', end - 1);
+            if (end <= 0) break;
+            lines.add(words.substring(0, end));
+            words = words.substring(end + 1);
+        }
+        lines.add(shorten(words, wide));
+        return lines.toArray(new String[0]);
+    }
+
+    final void drawInto(Canvas canvas, Bitmap picture,float left, float top, float right, float bottom) {
         box.set(left, top, right, bottom);
         canvas.drawBitmap(picture, null, box, paint);
     }

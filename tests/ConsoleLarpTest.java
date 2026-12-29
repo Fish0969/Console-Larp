@@ -54,7 +54,7 @@ public final class ConsoleLarpTest {
         check(ours.shows("") && ours.shows("2 0") && !ours.shows("0 5") && !ours.isOld(), "which version is on the TV");
         check(!google.shows("2 0"), "a menu that is not on the screen");
         check(new ConsoleLarp.Look("style=2").isOld(), "an app without versions");
-        List<String> keys = ConsoleLarp.CARDS.stream().flatMap(List::stream).map(ConsoleLarp.Version::key).toList();
+        List<String> keys = ConsoleLarp.CATEGORIES.stream().flatMap(category -> category.versions().stream()).map(ConsoleLarp.Version::key).toList();
         check(keys.stream().distinct().count() == keys.size(), "two buttons for the same version");
         for (String key : keys) check(new File("pc/pictures/" + key.replace(' ', '-') + ".jpg").isFile(), "the picture of " + key);
         System.out.println("Computer: OK");

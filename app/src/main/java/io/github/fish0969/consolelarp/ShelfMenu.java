@@ -27,14 +27,15 @@ final class ShelfMenu extends ScoreMenu {
 
     // Looks: change these freely. The first colour is for the black look, the second one for the white one
     private static final int[] WORDS = {Color.WHITE, 0xFF191B1E}, QUIET = {0xFFB6BABF, 0xFF565B61}, PLATE = {0xF530333A, 0xFAFFFFFF},
-            EDGE = {0x1CFFFFFF, 0x22000000}, STRIP = {0xF0393A3C, 0xF5F1F2F3}, ROUND = {0x70000000, 0xC8FFFFFF},
+            EDGE = {0x1CFFFFFF, 0x22000000}, STRIP = {0xF0393A3C, 0xF5F1F2F3}, ROUND = {0x70000000, 0xFFE0E6E2},
             PAGE = {0xE0040804, 0xE6E4E8E6}, SIDE = {0xF0141815, 0xF5F7F8F8}, EMPTY = {0x38FFFFFF, 0x26000000},
-            BAND_LEFT = {0xFF1D475D, 0xFFBFD8E6}, BAND_RIGHT = {0xFF277345, 0xFFBEE3C6};
-    private static final int GREEN = 0xFF107C10, RING = 0xFF23A84E, GLOW = 0xFF12C24A, DARK = 0xFF0B1B26, TEAL = 0xFF0E4A4C;
+            BAND_LEFT = {0xFF1D475D, 0xFFBFD8E6}, BAND_RIGHT = {0xFF277345, 0xFFBEE3C6},
+            CARD = {0xFF0B1B26, 0xFFFFFFFF}, CARD_LIGHT = {0xFF0E4A4C, 0xFFBDF2C6};
+    private static final int GREEN = 0xFF107C10, RING = 0xFF23A84E, GLOW = 0xFF12C24A;
     // The first page
     private static final float LEFT = 103, TOP_Y = 108, TOP_GAP = 88, TOP_SIZE = 31, TOP_ICON = 34, USER = 27;
     private static final float ROW_BIG = 250, ROW_SMALL = 153, ROW_GAP = 30, ROW_BOTTOM = 789;
-    private static final float CARD_Y = 820, CARD_HIGH = 224, CARD_GAP = 38;
+    private static final float CARD_Y = 820, CARD_HIGH = 224, CARD_GAP = 38, CARD_STRIP = 66;
     // The shelves below it: the first one, how far they are apart, and where the chosen one comes to
     private static final float SHELF_Y = 1165, SHELF_GAP = 147, SHELF_SEEN = 267, TILE = 272, GAP = 16, BAR_HIGH = 80;
     private static final float HUB_HIGH = 264, HUB_WIDE = 466, BAND_LEFT_X = 576, BAND_EDGE = 95;
@@ -601,9 +602,16 @@ final class ShelfMenu extends ScoreMenu {
         if (app && fresh == null) fresh = drawTile(item.picture.bitmap, wide, high);
         fill(Color.WHITE);
         if (i == 0 || app) canvas.drawBitmap(i == 0 ? browse : fresh, null, box, paint);
-        else drawNight(canvas, box, i);
-        if (i == 0 || app) canvas.drawBitmap(shade, null, box, paint);
-        if (!app) drawIcon(canvas, iconOf(item), box.centerX(), box.top + 84, 62, Color.WHITE);
+        else drawPlain(canvas, box, i);
+        if (i > 0 && !app) {
+            drawIcon(canvas, iconOf(item), box.centerX(), box.top + 84, 62, WORDS[look]);
+        } else if (look == 0) {
+            canvas.drawBitmap(shade, null, box, paint);
+        } else {
+            fill(STRIP[look] | 0xFF000000);
+            canvas.drawRoundRect(box.left, box.bottom - CARD_STRIP, box.right, box.bottom, CORNER, CORNER, paint);
+            canvas.drawRect(box.left, box.bottom - CARD_STRIP, box.right, box.bottom - CORNER, paint);
+        }
         String name = item.name;
         if (app) {
             // Like a small label: whether it is new, or was only updated
@@ -616,27 +624,26 @@ final class ShelfMenu extends ScoreMenu {
             drawIcon(canvas, R.drawable.line_download, box.left + 36, box.top + 33, 22, Color.WHITE);
             write(canvas, label, box.left + 54, box.top + 40, 20, normal, Color.WHITE, Paint.Align.LEFT);
         } else if (item == card) {
-            write(canvas, earned, box.right - 26, box.bottom - 26, 24, normal, 0xFFB9D8D4, Paint.Align.RIGHT);
-            fill(0x40FFFFFF);
+            write(canvas, earned, box.right - 26, box.bottom - 26, 24, normal, QUIET[look], Paint.Align.RIGHT);
+            fill(EMPTY[look]);
             canvas.drawRect(box.left, box.bottom - 6, box.right, box.bottom, paint);
             fill(RING);
             canvas.drawRect(box.left, box.bottom - 6, box.left + box.width() * toNextLevel, box.bottom, paint);
         } else if (item == store) {
             name = say(R.string.store);
         }
-        write(canvas, name, box.left + 26, box.bottom - 26, NAME, Color.WHITE, box.width() - (item == card ? 150 : 52));
+        write(canvas, name, box.left + 26, box.bottom - 26, NAME, WORDS[look], box.width() - (item == card ? 150 : 52));
         if (isChosen(CARDS, i)) drawRing(canvas, box, CORNER);
     }
 
-    /** A dark card with some points of light. They are always at the same places. */
-    private void drawNight(Canvas canvas, RectF box, int number) {
-        fill(DARK);
-        canvas.drawRoundRect(box, CORNER, CORNER, paint);
+    /** A card without a picture, with some points of light. They are always at the same places. */
+    private void drawPlain(Canvas canvas, RectF box, int number) {
+        plate(canvas, box, CARD[look]);
         canvas.save();
         canvas.clipRect(box);
-        drawLight(canvas, box.left + 40, number % 2 == 0 ? box.bottom : box.top, box.width() * 1.7f, box.height() * 2.2f, TEAL);
+        drawLight(canvas, box.left + 40, number % 2 == 0 ? box.bottom : box.top, box.width() * 1.7f, box.height() * 2.2f, CARD_LIGHT[look]);
         for (int i = 0; i < 16; i++) {
-            fill(fade(Color.WHITE, 0.12f + 0.07f * (i % 5)));
+            fill(fade(look == 0 ? Color.WHITE : RING, 0.12f + 0.07f * (i % 5)));
             canvas.drawCircle(box.left + (i * 137 + number * 61) % box.width(), box.top + (i * 53 + number * 31) % (box.height() - 70) + 12, 1.2f + i % 3 * 0.6f, paint);
         }
         canvas.restore();
@@ -852,26 +859,17 @@ final class ShelfMenu extends ScoreMenu {
         return round(tile);
     }
 
-    /** The first four apps side by side, only the middle of each picture. */
+    /** The first three apps side by side, each with its whole picture. */
     private Bitmap drawBrowse(int wide, int high) {
         Bitmap card = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(card);
-        canvas.drawColor(DARK);
-        int count = Math.min(4, recent.size());
+        canvas.drawColor(CARD[look]);
+        int count = Math.min(3, recent.size());
         for (int i = 0; i < count; i++) {
-            float left = i * wide / (float) count, right = (i + 1) * wide / (float) count;
-            canvas.save();
-            canvas.clipRect(left, 0, right, high);
             Bitmap picture = recent.get(i).picture.bitmap;
-            float half = high * 0.72f * picture.getWidth() / picture.getHeight() / 2, x = (left + right) / 2;
-            fill(Color.WHITE);
-            drawInto(canvas, coloursOf(picture), left, 0, right, high);
-            // Higher than the card, so that every picture fills its part
-            drawInto(canvas, picture, x - half * 1.4f, -high * 0.004f, x + half * 1.4f, high * 1.004f);
-            canvas.restore();
+            float left = i * wide / (float) count, right = (i + 1) * wide / (float) count;
+            drawPicture(canvas, picture, softColours(picture, (right - left) / high), left, 0, right, high, 0.42f, 0.36f);
         }
-        fill(0x66000000);
-        canvas.drawRect(0, 0, wide, high, paint);
         return round(card);
     }
 

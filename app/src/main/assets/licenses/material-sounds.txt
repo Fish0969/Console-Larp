@@ -21,9 +21,9 @@ grid_back      navigation-cancel
 shelf_move     ui_tap-variant-04 and navigation_hover-tap
 shelf_open     navigation_forward-selection and ui_unlock
 shelf_back     navigation_backward-selection and ui_lock
-poster_move    ui_lock and navigation_hover-tap
-poster_open    navigation_unavailable-selection and navigation_forward-selection-minimal
-poster_back    navigation-cancel and navigation_backward-selection-minimal
+poster_move    ui_tap-variant-03 and ui_unlock
+poster_open    notification_decorative-02 and ui_tap-variant-01
+poster_back    navigation_backward-selection-minimal
 
 Changes: made mono, cut at both ends, some made faster or slower, where two are named mixed into one, their loudness changed,
 and converted to Ogg Vorbis.

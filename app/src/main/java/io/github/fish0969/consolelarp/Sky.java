@@ -25,7 +25,7 @@ final class Sky {
     /** The folds, black or white: one colour for the whole sky, then the bright edge of a fold, its middle, and what it ends in. */
     private static final float[][] FOLDS = {
             {0.002f, 0.030f, 0.004f, 0.400f, 0.660f, 0.080f, 0.050f, 0.360f, 0.050f, 0.000f, 0.045f, 0.006f},
-            {0.895f, 0.915f, 0.910f, 1.000f, 1.000f, 1.000f, 0.690f, 0.860f, 0.700f, 0.880f, 0.910f, 0.895f}};
+            {0.955f, 0.968f, 0.962f, 0.500f, 0.840f, 0.500f, 0.830f, 0.940f, 0.830f, 0.965f, 0.980f, 0.970f}};
 
     /** What lies on the sky: the silk, the wide ribbon of light, the glass machine in its cave, or the folds. */
     static final int ON_SILK = 0, ON_BANDS = 1, ON_ORB = 2, ON_FOLDS = 3;

@@ -9,6 +9,7 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontFormatException;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
@@ -38,8 +39,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.prefs.Preferences;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -53,26 +52,31 @@ public final class ConsoleLarp {
 
     /**
      * A menu that the TV can show. The two numbers are those of HomeActivity, and its picture is pictures/style-colour.jpg.
-     * Several with the same name are one menu in different colours, then dot is the colour of the button.
+     * Several with the same title and note are one menu in different colours, then dot is the colour of the button.
      */
-    record Version(String title, String name, int style, int colour, String colourName, int dot) {
+    record Version(String title, String note, int style, int colour, String colourName, int dot) {
         /** What the TV writes down when it shows this one. */
         String key() {
             return style + " " + colour;
         }
     }
 
-    // Looks: change these freely. Each line is a box with its versions, at the start it shows the last one
-    static final List<List<Version>> CARDS = List.of(
-            List.of(menu("PS1 interface", "PS1", 5, 0), menu("PS2 interface", "PS2", 6, 0),
+    record Category(String name, List<Version> versions) {
+    }
+
+    // Looks: change these freely. The categories on the left, and what is in them
+    static final List<Category> CATEGORIES = List.of(
+            new Category("PlayStation", List.of(menu("PS5 interface", "", 8, 0), menu("PS4 interface", "", 7, 0),
                     ps3(0, "Blue", 0x3E86BE), ps3(1, "Silver", 0xB9BBBD), ps3(2, "Gold", 0xD8A51F), ps3(3, "Lime", 0x9DBF2E),
                     ps3(4, "Pink", 0xEC8FC0), ps3(5, "Green", 0x2F8E2B), ps3(6, "Lavender", 0x9C7FD0), ps3(7, "Turquoise", 0x1FB596),
                     ps3(8, "Deep blue", 0x2F5FD0), ps3(9, "Violet", 0xA94FB8), ps3(10, "Orange", 0xE87A33), ps3(11, "Brown", 0x86603F),
-                    ps3(12, "Red", 0xD9463F), menu("PS4 interface", "PS4", 7, 0), menu("PS5 interface", "PS5", 8, 0)),
-            List.of(menu("Steam Deck interface", "Steam Deck", 12, 0), menu("Wii interface", "Wii", 10, 0), menu("Switch interface", "Switch black", 1, 1),
-                    menu("Switch interface", "Switch white", 1, 0)),
-            List.of(menu("Xbox interface", "2001", 9, 0), menu("Xbox 360 interface", "2005", 4, 0), menu("Xbox 360 interface", "2008", 3, 0), menu("Xbox 360 interface", "2011", 2, 0),
-                    menu("Xbox Series interface", "Series S", 11, 1), menu("Xbox Series interface", "Series X", 11, 0)));
+                    ps3(12, "Red", 0xD9463F), menu("PS2 interface", "", 6, 0), menu("PS1 interface", "", 5, 0))),
+            new Category("Xbox", List.of(menu("Xbox Series X interface", "", 11, 0), menu("Xbox Series S interface", "", 11, 1),
+                    menu("Xbox 360 interface", "2011", 2, 0), menu("Xbox 360 interface", "2008", 3, 0),
+                    menu("Xbox 360 interface", "2005", 4, 0), menu("Xbox interface", "2001", 9, 0))),
+            new Category("Nintendo", List.of(menu("Switch interface", "black", 1, 1), menu("Switch interface", "white", 1, 0),
+                    menu("Wii interface", "", 10, 0))),
+            new Category("Steam Deck", List.of(menu("Steam Deck interface", "", 12, 0))));
     private static final Color BACK = new Color(0x17181A), BOX = new Color(0x26282B), LIGHT_BOX = new Color(0x3A3D41);
     private static final Color TEXT = new Color(0xE8EAE8), GREY = new Color(0x9A9DA0), FRAME = new Color(0xF0F2F0);
     private static final Color GREEN = new Color(0x62B81F), YELLOW = new Color(0xE8B01E);
@@ -91,12 +95,12 @@ public final class ConsoleLarp {
             "com.mitv.tvhome.michannel",            // Xiaomi: a row with its own offers
             "com.mitv.tvhome.oemtab");              // Xiaomi: a page with its own offers
 
-    private static Version menu(String title, String name, int style, int colour) {
-        return new Version(title, name, style, colour, "", 0);
+    private static Version menu(String title, String note, int style, int colour) {
+        return new Version(title, note, style, colour, "", 0);
     }
 
     private static Version ps3(int colour, String name, int dot) {
-        return new Version("PS3 interface", "PS3", 0, colour, name, dot);
+        return new Version("PS3 interface", "", 0, colour, name, dot);
     }
 
     public static void main(String[] args) {
@@ -109,7 +113,7 @@ public final class ConsoleLarp {
             window.setContentPane(program.pages);
             window.pack();
             Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-            window.setMinimumSize(new Dimension(Math.min(1000, screen.width), Math.min(660, screen.height)));
+            window.setMinimumSize(new Dimension(Math.min(1120, screen.width), Math.min(660, screen.height)));
             window.setSize(Math.min(window.getWidth(), screen.width), Math.min(window.getHeight(), screen.height));
             window.setLocationRelativeTo(null);
             window.setVisible(true);
@@ -286,19 +290,31 @@ public final class ConsoleLarp {
 
     /** Shows either the content or the help. */
     final JPanel pages = new JPanel(new CardLayout());
-    final JPanel content = new JPanel(new BorderLayout(0, 24));
+    final JPanel content = new JPanel(new BorderLayout(28, 0));
     private final Font normal = font("selawik.ttf"), thin = font("selawik-light.ttf");
     private final JPanel tvRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
     private final JTextField address = new AddressField();
-    private final Card[] cards = new Card[CARDS.size()];
+    /** One page for each category, only the chosen one is seen. */
+    private final JPanel shelf = clear(new JPanel(new CardLayout()));
+    private final List<Tab> tabs = new ArrayList<>();
+    /** The key of the version that the TV showed the last time. */
+    private String shownBefore = "";
     private final Switch power = new Switch("Console Larp"), noAds = new Switch("Remove ads");
-    private final JLabel message = new JLabel(" ");
+    /** The line at the bottom, in a small window it takes two rows. */
+    private final JLabel message = new JLabel(" ") {
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D canvas = smooth(g);
+            canvas.setFont(getFont());
+            canvas.setColor(getForeground());
+            List<String> lines = split(getText(), canvas.getFontMetrics(), getWidth());
+            for (int i = 0; i < lines.size(); i++) canvas.drawString(lines.get(i), 0, getHeight() / 2 + 5 + 21 * i - 21 * (lines.size() - 1) / 2);
+            canvas.dispose();
+        }
+    };
     private final Flat install = new Flat("Install Console Larp");
 
     ConsoleLarp() {
-        JLabel title = label("Console Larp", thin.deriveFont(38f), TEXT);
-        title.setAlignmentX(0);
-
         Flat help = new Flat("Help"), connect = new Flat("Connect");
         help.setToolTipText("How to connect a TV");
         help.addActionListener(e -> turnTo("help"));
@@ -306,25 +322,25 @@ public final class ConsoleLarp {
         address.addActionListener(e -> connect(address.getText()));
         JPanel other = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
         other.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, -10));
-        other.add(help);
         other.add(address);
         other.add(connect);
 
         clear(tvRow).setBorder(BorderFactory.createEmptyBorder(0, -10, 0, 0));
         JPanel tvs = clear(new JPanel(new BorderLayout()));
-        tvs.setAlignmentX(0);
+        tvs.setBorder(BorderFactory.createEmptyBorder(0, Tile.EDGE, 0, Tile.EDGE));
         tvs.add(tvRow, BorderLayout.CENTER);
         tvs.add(other, BorderLayout.EAST);
 
-        JPanel top = clear(new JPanel());
-        top.setBorder(BorderFactory.createEmptyBorder(0, Card.EDGE, 0, Card.EDGE));
-        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
-        top.add(title);
-        top.add(Box.createVerticalStrut(18));
-        top.add(tvs);
-
-        JPanel styles = clear(new JPanel(new GridLayout(1, cards.length, 22 - 2 * Card.EDGE, 0)));
-        for (int i = 0; i < cards.length; i++) styles.add(cards[i] = new Card(CARDS.get(i)));
+        JPanel categories = clear(new JPanel(new GridLayout(0, 1, 0, 4)));
+        for (Category category : CATEGORIES) {
+            Page page = new Page(category.versions);
+            Tab tab = new Tab(category.name, page);
+            tab.addActionListener(e -> open(tab));
+            tabs.add(tab);
+            categories.add(tab);
+            shelf.add(page, category.name);
+        }
+        open(tabs.get(0));
 
         power.addActionListener(e -> {
             power.on = !power.on;
@@ -335,27 +351,38 @@ public final class ConsoleLarp {
             boolean remove = noAds.on;
             click(() -> switchAds(remove));
         });
-        JPanel switches = clear(new JPanel(new GridLayout(1, 2, 22, 0)));
+        JPanel switches = clear(new JPanel(new GridLayout(0, 1, 0, 10)));
         switches.add(power);
         switches.add(noAds);
+
+        JPanel top = clear(new JPanel(new BorderLayout(0, 20)));
+        top.add(label("Console Larp", thin.deriveFont(36f), TEXT), BorderLayout.NORTH);
+        top.add(categories, BorderLayout.CENTER);
+        JPanel side = clear(new JPanel(new BorderLayout()));
+        side.add(top, BorderLayout.NORTH);
+        side.add(switches, BorderLayout.SOUTH);
 
         message.setFont(normal.deriveFont(16f));
         message.setForeground(GREY);
         install.addActionListener(e -> click(this::install));
+        JPanel buttons = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
+        buttons.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, -10));
+        buttons.add(install);
+        buttons.add(help);
         JPanel line = clear(new JPanel(new BorderLayout(16, 0)));
-        line.setPreferredSize(new Dimension(0, 44));
+        line.setBorder(BorderFactory.createEmptyBorder(0, Tile.EDGE, 0, Tile.EDGE));
         line.add(message, BorderLayout.CENTER);
-        line.add(install, BorderLayout.EAST);
-        JPanel bottom = clear(new JPanel(new BorderLayout(0, 12)));
-        bottom.setBorder(BorderFactory.createEmptyBorder(0, Card.EDGE, 0, Card.EDGE));
-        bottom.add(switches, BorderLayout.CENTER);
-        bottom.add(line, BorderLayout.SOUTH);
+        line.add(buttons, BorderLayout.EAST);
+
+        JPanel main = clear(new JPanel(new BorderLayout(0, 18)));
+        main.add(tvs, BorderLayout.NORTH);
+        main.add(shelf, BorderLayout.CENTER);
+        main.add(line, BorderLayout.SOUTH);
 
         content.setBackground(BACK);
-        content.setBorder(BorderFactory.createEmptyBorder(24, 32, 16, 32));
-        content.add(top, BorderLayout.NORTH);
-        content.add(styles, BorderLayout.CENTER);
-        content.add(bottom, BorderLayout.SOUTH);
+        content.setBorder(BorderFactory.createEmptyBorder(24, 28, 24, 28));
+        content.add(side, BorderLayout.WEST);
+        content.add(main, BorderLayout.CENTER);
         pages.add(content, "main");
         pages.add(help(), "help");
         show(List.of(), null, null, false, "Looking for TVs...");
@@ -363,6 +390,23 @@ public final class ConsoleLarp {
 
     private void turnTo(String page) {
         ((CardLayout) pages.getLayout()).show(pages, page);
+    }
+
+    /** Shows the menus of a category. */
+    private void open(Tab chosen) {
+        for (Tab tab : tabs) tab.chosen = tab == chosen;
+        ((CardLayout) shelf.getLayout()).show(shelf, chosen.getText());
+        content.repaint();
+    }
+
+    /** @param onTv the key of the version that the TV shows, or an empty text */
+    private void mark(boolean usable, String onTv) {
+        for (Tab tab : tabs) {
+            tab.show(usable, onTv);
+            // Only when it is a new one, or else nobody could look at the other categories
+            if (tab.onTv && !onTv.equals(shownBefore)) open(tab);
+        }
+        shownBefore = onTv;
     }
 
     /** What has to be done on a TV before this program can reach it. The addresses in the pictures are covered. */
@@ -427,7 +471,7 @@ public final class ConsoleLarp {
             tvRow.repaint();
         }
         boolean ready = look != null, usable = ready && look.installed() && !tooOld, on = ready && look.isOn();
-        for (Card card : cards) card.show(usable, usable && on ? look.style() : "");
+        mark(usable, usable && on ? look.style() : "");
         boolean ownHome = ready && look.hasOwnHome();
         power.set(usable || on, on, on ? "Off: the normal Android TV comes back."
                 : ownHome ? "On: Console Larp opens, your home screen stays." : "On: Console Larp becomes the home screen.");
@@ -441,6 +485,21 @@ public final class ConsoleLarp {
         install.setVisible(ready && !usable);
         message.setText(text);
         content.repaint();
+    }
+
+    /** A text in as many lines as it needs. */
+    private static List<String> split(String text, FontMetrics letters, int wide) {
+        List<String> lines = new ArrayList<>();
+        String line = "";
+        for (String word : text.split(" ")) {
+            if (!line.isEmpty() && letters.stringWidth(line + word) > wide) {
+                lines.add(line);
+                line = "";
+            }
+            line += word + " ";
+        }
+        lines.add(line);
+        return lines;
     }
 
     private static JPanel clear(JPanel panel) {
@@ -538,42 +597,106 @@ public final class ConsoleLarp {
         }
     }
 
-    /** A console: the picture of one version, and below it buttons for all of them. */
-    private final class Card extends JPanel {
-        /** Room for the name, for a row of buttons, and for the frame around the picture. */
-        private static final int NAME_HIGH = 44, ROW_HIGH = 34, GAP = 8, EDGE = 4;
+    /** The name of a category on the left, with how many menus are in it, and a green dot when the TV shows one of them. */
+    private final class Tab extends Flat {
+        private final Page page;
+        private boolean onTv;
+
+        Tab(String name, Page page) {
+            super(name);
+            this.page = page;
+            setHorizontalAlignment(SwingConstants.LEFT);
+            setFont(normal.deriveFont(18f));
+            setBorder(BorderFactory.createEmptyBorder(10, 16, 10, 60));
+        }
+
+        void show(boolean usable, String key) {
+            onTv = page.show(usable, key);
+            getAccessibleContext().setAccessibleDescription(page.tiles.size() + " menus" + (onTv ? ", on the TV" : ""));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D canvas = smooth(g);
+            canvas.setColor(chosen ? LIGHT_BOX : isLit() ? BOX : BACK);
+            canvas.fill(round(0, 0, getWidth(), getHeight(), 14));
+            canvas.setFont(normal.deriveFont(15f));
+            canvas.setColor(GREY);
+            String count = String.valueOf(page.tiles.size());
+            int left = getWidth() - 16 - canvas.getFontMetrics().stringWidth(count);
+            canvas.drawString(count, left, getBaseline(getWidth(), getHeight()));
+            if (onTv) {
+                canvas.setColor(GREEN);
+                canvas.fill(round(left - 21, getHeight() / 2.0 - 4.5, 9, 9, 9));
+            }
+            canvas.dispose();
+            getUI().paint(g, this);
+        }
+    }
+
+    /** All menus of a category side by side. */
+    private final class Page extends JPanel {
+        private static final int GAP = 14, MOST_WIDE = 640;
+        private final List<Tile> tiles = new ArrayList<>();
+        private final int below;
+
+        Page(List<Version> versions) {
+            super(null);
+            clear(this);
+            Map<String, List<Version>> menus = new LinkedHashMap<>();
+            for (Version version : versions) menus.computeIfAbsent(version.title + version.note, name -> new ArrayList<>()).add(version);
+            for (List<Version> colours : menus.values()) {
+                tiles.add(new Tile(colours));
+                add(tiles.get(tiles.size() - 1));
+            }
+            below = Tile.NAME_HIGH + (versions.size() > tiles.size() ? Tile.DOTS_HIGH : 0);
+            setPreferredSize(new Dimension(3 * 330 + 2 * GAP, 2 * (330 * 9 / 16 + below) + GAP));
+        }
+
+        boolean show(boolean usable, String onTv) {
+            boolean here = false;
+            for (Tile tile : tiles) here |= tile.show(usable, onTv);
+            return here;
+        }
+
+        /** As many side by side as it takes to make the pictures as big as possible. */
+        @Override
+        public void doLayout() {
+            int count = tiles.size(), best = 1, wide = 0;
+            for (int across = 1; across <= count; across++) {
+                int down = (count + across - 1) / across;
+                int fits = Math.min((getWidth() + GAP) / across - GAP, ((getHeight() + GAP) / down - GAP - below) * 16 / 9);
+                if (fits <= wide) continue;
+                wide = fits;
+                best = across;
+            }
+            wide = Math.min(wide, MOST_WIDE);
+            int high = wide * 9 / 16 + below;
+            for (int i = 0; i < count; i++) tiles.get(i).setBounds(i % best * (wide + GAP), i / best * (high + GAP), wide, high);
+        }
+    }
+
+    /** One menu: its picture, its name, and a row of dots when it has more colours. */
+    private final class Tile extends JPanel {
+        /** Room for the name, for the dots, and for the frame around the picture. */
+        private static final int NAME_HIGH = 36, DOTS_HIGH = 24, EDGE = 4;
         private final List<Version> versions;
-        /** The one of each name that was shown last. */
-        private final Map<String, Version> last = new LinkedHashMap<>();
         private final Face face = new Face();
-        private final JPanel names = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, GAP, 3)));
         private final JPanel dots = clear(new JPanel(new GridLayout(1, 0)));
 
-        Card(List<Version> versions) {
+        Tile(List<Version> versions) {
             super(null);
             clear(this);
             this.versions = versions;
-            for (Version version : versions) {
-                last.putIfAbsent(version.name, version);
-                if (!version.colourName.isEmpty()) dots.add(new Dot(version));
-            }
-            for (String name : last.keySet()) {
-                Flat button = new Flat(name);
-                button.setFont(normal.deriveFont(14.5f));
-                button.setBorder(BorderFactory.createEmptyBorder(6, 11, 6, 11));
-                button.addActionListener(e -> choose(last.get(name)));
-                names.add(button);
-            }
+            if (versions.size() > 1) for (Version version : versions) dots.add(new Dot(version));
             face.addActionListener(e -> choose(face.version));
             add(face);
-            add(names);
             add(dots);
-            turnTo(versions.get(versions.size() - 1));
-            setPreferredSize(new Dimension(420, 420 * 9 / 16 + NAME_HIGH + 2 * ROW_HIGH));
+            turnTo(versions.get(0));
         }
 
-        /** @param onTv the key of the version that the TV shows, it may be one of another card */
-        void show(boolean usable, String onTv) {
+        /** @param onTv the key of the version that the TV shows, it may be one of another menu */
+        boolean show(boolean usable, String onTv) {
             face.chosen = false;
             for (Version version : versions) {
                 if (!version.key().equals(onTv)) continue;
@@ -581,37 +704,29 @@ public final class ConsoleLarp {
                 face.chosen = true;
             }
             face.setEnabled(usable);
-            for (Component button : names.getComponents()) button.setEnabled(usable);
             for (Component button : dots.getComponents()) button.setEnabled(usable);
+            return face.chosen;
         }
 
         private void turnTo(Version version) {
             if (version.equals(face.version)) return;
-            last.put(version.name, version);
             face.version = version;
             face.setText(version.title);
+            face.getAccessibleContext().setAccessibleName((version.title + " " + version.note).strip());
             face.picture = new Fitted(picture("pictures/" + version.style + "-" + version.colour + ".jpg"));
-            for (Component button : names.getComponents()) ((Flat) button).chosen = ((Flat) button).getText().equals(version.name);
             for (Component button : dots.getComponents()) ((Dot) button).chosen = ((Dot) button).version.equals(version);
-            dots.setVisible(!version.colourName.isEmpty());
             repaint();
         }
 
-        /** The picture is as big as possible. The rows start below its left edge if they fit there. */
         @Override
         public void doLayout() {
-            int rows = NAME_HIGH + 2 * ROW_HIGH, wide = Math.min(getWidth(), (getHeight() - rows) * 16 / 9);
-            int high = wide * 9 / 16, left = (getWidth() - wide) / 2, top = (getHeight() - high - rows) / 2;
-            face.setBounds(left, top, wide, high + NAME_HIGH);
-            int needed = Math.max(names.getPreferredSize().width, 28 * dots.getComponentCount());
-            int row = Math.max(GAP, Math.min(left + EDGE, getWidth() - needed));
-            // In a small window the names need two rows, the second one is where the dots are in the others
-            names.setBounds(row - GAP, top + high + NAME_HIGH - 5, getWidth() - row + GAP, (dots.isVisible() ? 1 : 2) * ROW_HIGH + 4);
-            dots.setBounds(row - 5, top + high + NAME_HIGH + ROW_HIGH, Math.min(getWidth() - row, 28 * dots.getComponentCount()), ROW_HIGH);
+            int high = getWidth() * 9 / 16 + NAME_HIGH;
+            face.setBounds(0, 0, getWidth(), high);
+            dots.setBounds(0, high, Math.min(getWidth(), 26 * dots.getComponentCount()), DOTS_HIGH);
         }
     }
 
-    /** The picture and the name on a card. */
+    /** The picture and the name of a menu. */
     private final class Face extends Flat {
         private Version version;
         private Fitted picture;
@@ -624,7 +739,7 @@ public final class ConsoleLarp {
         protected void paintComponent(Graphics g) {
             Graphics2D canvas = smooth(g);
             if (!isEnabled()) canvas.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.35f));
-            float edge = Card.EDGE, wide = getWidth() - 2 * edge, high = wide * 9 / 16;
+            float edge = Tile.EDGE, wide = getWidth() - 2 * edge, high = wide * 9 / 16;
             canvas.setPaint(new TexturePaint(picture.at((int) Math.ceil(wide * canvas.getTransform().getScaleX())),
                     new Rectangle2D.Float(edge, edge, wide, high)));
             canvas.fill(round(edge, edge, wide, high, 12));
@@ -633,18 +748,19 @@ public final class ConsoleLarp {
                 canvas.setStroke(new BasicStroke(chosen ? 3.5f : 2));
                 canvas.draw(round(edge - 1.5, edge - 1.5, wide + 3, high + 3, 14));
             }
-            float line = edge + high + 31;
-            canvas.setFont(normal.deriveFont(Math.min(20, wide / 9)));
-            canvas.setColor(TEXT);
-            canvas.drawString(getText(), edge + 2, line);
+            float line = edge + high + 24, end = edge + 2;
+            canvas.setFont(normal.deriveFont(Math.max(14, Math.min(18, wide / 18))));
+            for (String words : new String[]{getText(), version.note}) {
+                canvas.setColor(words.equals(version.note) ? GREY : TEXT);
+                canvas.drawString(words, end, line);
+                end += canvas.getFontMetrics().stringWidth(words + " ");
+            }
             if (chosen) {
                 String on = "On the TV";
-                int title = canvas.getFontMetrics().stringWidth(getText());
-                canvas.setFont(normal.deriveFont(16f));
                 canvas.setColor(GREEN);
                 float place = edge + wide - 2 - canvas.getFontMetrics().stringWidth(on);
                 // Not on top of the name when the window is small, the frame says the same
-                if (place > edge + 2 + title + 10) canvas.drawString(on, place, line);
+                if (place > end + 6) canvas.drawString(on, place, line);
             }
             canvas.dispose();
         }
@@ -658,7 +774,7 @@ public final class ConsoleLarp {
             super("");
             this.version = version;
             setToolTipText(version.colourName);
-            getAccessibleContext().setAccessibleName(version.name + " " + version.colourName);
+            getAccessibleContext().setAccessibleName(version.title + " " + version.colourName);
             addActionListener(e -> choose(version));
         }
 
@@ -717,14 +833,14 @@ public final class ConsoleLarp {
         }
     }
 
-    /** Something that is on or off, with a line that says what a click does. */
+    /** Something that is on or off, with a text that says what a click does. */
     private final class Switch extends Flat {
         private boolean on;
         private String about = "";
 
         Switch(String name) {
             super(name);
-            setPreferredSize(new Dimension(300, 74));
+            setPreferredSize(new Dimension(264, 92));
         }
 
         void set(boolean enabled, boolean on, String about) {
@@ -742,11 +858,15 @@ public final class ConsoleLarp {
             canvas.fill(round(0, 0, getWidth(), getHeight(), 14));
             canvas.setColor(TEXT);
             canvas.setFont(normal.deriveFont(18f));
-            canvas.drawString(getText(), 20, 32);
+            canvas.drawString(getText(), 16, 31);
             canvas.setColor(GREY);
             canvas.setFont(normal.deriveFont(14.5f));
-            canvas.drawString(about, 20, 54);
-            double left = getWidth() - 20 - 48, top = getHeight() / 2.0 - 13;
+            int y = 56;
+            for (String line : split(about, canvas.getFontMetrics(), getWidth() - 32)) {
+                canvas.drawString(line, 16, y);
+                y += 20;
+            }
+            double left = getWidth() - 16 - 48, top = 12;
             canvas.setColor(on ? GREEN : GREY.darker());
             canvas.fill(round(left, top, 48, 26, 26));
             canvas.setColor(FRAME);
@@ -784,7 +904,7 @@ public final class ConsoleLarp {
     // ---- What a click does ----
 
     private void choose(Version version) {
-        for (Card card : cards) card.show(true, version.key());
+        mark(true, version.key());
         wanted = version;
         click(() -> {
             // Otherwise another one was clicked since

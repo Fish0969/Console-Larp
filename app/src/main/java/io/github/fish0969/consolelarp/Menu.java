@@ -20,11 +20,13 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.function.Consumer;
 
 /**
@@ -35,6 +37,9 @@ abstract class Menu extends View {
 
     private final Consumer<Apps.Item> open;
     private final Runnable moved;
+
+    /** What can be told about this TV. Comes together with the apps, and is empty before. */
+    Facts facts = new Facts();
 
     List<List<Apps.Item>> lines = Collections.emptyList();
     // What is chosen, and where the drawing is on its way there
@@ -48,6 +53,33 @@ abstract class Menu extends View {
     private String clock = "";
     /** The line that the screen reader named last. */
     private int said;
+
+    /** How long the short start of a style takes, and leaving for an app and coming back, in seconds. */
+    private static final float LEAVE = 0.28f, RETURN = 0.35f;
+    /** 1 when an app has taken the place of the menu, 0 when only the menu is there, in between on the way. */
+    float gone;
+    private Runnable then;
+    private boolean leaving;
+    /** From 0 to 1 while the menu starts for the first time. */
+    float started;
+    private float waited;
+
+    /** What is told in a corner for some seconds, one after the other. */
+    private static final float NOTE_TIME = 5, NOTE_MOVE = 0.35f;
+    private final List<Note> notes = new ArrayList<>();
+    private float noteAge;
+
+    static final class Note {
+        /** An icon that was loaded with loadIcon. */
+        final int icon;
+        final String title, line;
+
+        Note(int icon, String title, String line) {
+            this.icon = icon;
+            this.title = title;
+            this.line = line;
+        }
+    }
 
     final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -63,6 +95,11 @@ abstract class Menu extends View {
         setFocusableInTouchMode(true);
         // Letters that are not in this font come from the font of the device
         text.setTypeface(Typeface.createFromAsset(context.getAssets(), "menu.ttf"));
+    }
+
+    final void load(List<Apps.Column> columns, Facts facts, String stayOn) {
+        this.facts = facts;
+        setColumns(columns, stayOn);
     }
 
     /** @param stayOn the id of what is chosen at the start, or null */
@@ -85,8 +122,8 @@ abstract class Menu extends View {
         for (int i = 0; i < loaded.size(); i++) {
             for (int j = 0; j < loaded.get(i).size(); j++) {
                 if (!loaded.get(i).get(j).id.equals(stayOn)) continue;
-                // An app can be in two lines, then it stays in the one where it was
-                if (found && line == before) continue;
+                // An app can be in two lines. It stays in the one where it was, if not the first one wins
+                if (found && (line == before || i != before)) continue;
                 found = true;
                 line = i;
                 place[i] = j;
@@ -100,6 +137,7 @@ abstract class Menu extends View {
 
     final void setRunning(boolean running) {
         this.running = running;
+        if (running) leaving = false;
         lastFrame = SystemClock.uptimeMillis();
         minute = 0;
         invalidate();
@@ -113,10 +151,103 @@ abstract class Menu extends View {
         return lines.get(line).get(place[line]);
     }
 
+    // ---- Coming, going and telling ----
+
+    /** Makes place for an app, and then starts it. */
+    final void leave(Runnable then) {
+        this.then = then;
+        leaving = true;
+        invalidate();
+    }
+
+    /** The app could not be started. */
+    final void stay() {
+        leaving = false;
+        invalidate();
+    }
+
+    /** Shows something in a corner for some seconds, like a trophy that was earned. */
+    final void tell(int icon, String title, String line) {
+        loadIcon(icon);
+        if (notes.isEmpty()) noteAge = 0;
+        notes.add(new Note(icon, title, line));
+        announceForAccessibility(title + ", " + line);
+        invalidate();
+    }
+
+    /** How many seconds the start of this style takes. It never holds up the buttons. */
+    float startTime() {
+        return 0.5f;
+    }
+
+    /** Lies over the menu while it starts. @param left from 1 at the beginning to 0 */
+    void drawStart(Canvas canvas, float width, float left) {
+        fill(fade(Color.BLACK, left));
+        canvas.drawRect(0, 0, width, 1080, paint);
+    }
+
+    /** Lies over the menu while an app opens. @param gone from 0 to 1, where nothing of the menu may be seen */
+    void drawGone(Canvas canvas, float width, float gone) {
+        fill(fade(Color.BLACK, gone));
+        canvas.drawRect(0, 0, width, 1080, paint);
+    }
+
+    /** @param seen from 0 to 1 while it comes, and back while it goes */
+    void drawNote(Canvas canvas, float width, Note note, float seen) {
+        float left = width - 720 * seen, top = 60;
+        fill(0xF0202226);
+        canvas.drawRoundRect(left, top, left + 660, top + 130, 16, 16, paint);
+        drawIcon(canvas, note.icon, left + 70, top + 65, 64, Color.WHITE);
+        drawNoteText(canvas, note, left + 130, top + 56, 500, 34, Color.WHITE, 0xFFC0C4CC);
+    }
+
+    /** The two lines of a note, from the left. y is the lower edge of the first one. */
+    final void drawNoteText(Canvas canvas, Note note, float x, float y, float wide, float size, int first, int second) {
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setTextSize(size);
+        text.setColor(first);
+        canvas.drawText(shorten(note.title, wide), x, y, text);
+        text.setTextSize(size * 0.85f);
+        text.setColor(second);
+        canvas.drawText(shorten(note.line, wide), x, y + size * 1.25f, text);
+    }
+
+    /** @return whether something of this still moves */
+    private boolean comeAndGo(float seconds) {
+        // The start waits for the apps, but not for long: a slow TV must not stay black
+        waited += seconds;
+        if (!lines.isEmpty() || waited > 1) started = Math.min(1, started + seconds / startTime());
+        gone = leaving ? Math.min(1, gone + seconds / LEAVE) : Math.max(0, gone - seconds / RETURN);
+        if (leaving && gone == 1 && then != null) {
+            post(then);
+            then = null;
+        }
+        if (!notes.isEmpty()) {
+            noteAge += seconds;
+            if (noteAge > NOTE_TIME) {
+                notes.remove(0);
+                noteAge = 0;
+            }
+        }
+        return started < 1 || gone > 0 && gone < 1 || !notes.isEmpty() && (noteAge < NOTE_MOVE || noteAge > NOTE_TIME - NOTE_MOVE);
+    }
+
+    /** When something was, in short words. */
+    final String ago(long when) {
+        if (when == 0) return getContext().getString(R.string.never);
+        TimeZone zone = TimeZone.getDefault();
+        long now = System.currentTimeMillis(), day = 24 * 60 * 60 * 1000L;
+        long days = (now + zone.getOffset(now)) / day - (when + zone.getOffset(when)) / day;
+        return days <= 0 ? getContext().getString(R.string.today) : days == 1 ? getContext().getString(R.string.yesterday)
+                : getContext().getString(R.string.days_ago, days);
+    }
+
     // ---- Remote control and touch ----
 
     @Override
     public boolean onKeyDown(int key, KeyEvent event) {
+        if (leaving && key != KeyEvent.KEYCODE_BACK) return true;
+        started = 1; // Nobody has to wait for the start
         switch (key) {
             case KeyEvent.KEYCODE_DPAD_LEFT: go(-1, 0); return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT: go(1, 0); return true;
@@ -167,7 +298,12 @@ abstract class Menu extends View {
 
     /** The OK button. In a style with two steps it can open a list first. */
     void press() {
-        if (!lines.isEmpty()) open.accept(chosen());
+        if (!lines.isEmpty()) open(chosen());
+    }
+
+    /** Opens an app or a settings page that is not the chosen one, like the page behind a card. */
+    final void open(Apps.Item item) {
+        open.accept(item);
     }
 
     /** The Back button. False when the menu has nothing to go back to. */
@@ -207,7 +343,8 @@ abstract class Menu extends View {
     @Override
     public boolean performClick() {
         super.performClick();
-        press();
+        started = 1;
+        if (!leaving) press();
         return true;
     }
 
@@ -216,12 +353,20 @@ abstract class Menu extends View {
     @Override
     protected final void onDraw(Canvas canvas) {
         long now = SystemClock.uptimeMillis();
-        boolean moving = animate(Math.min(0.1f, (now - lastFrame) / 1000f));
+        float seconds = Math.min(0.1f, (now - lastFrame) / 1000f);
         lastFrame = now;
+        boolean moving = animate(seconds) | comeAndGo(seconds);
 
         float scale = getHeight() / 1080f;
         canvas.scale(scale, scale);
-        drawMenu(canvas, width(), now);
+        float width = width();
+        drawMenu(canvas, width, now);
+        if (!notes.isEmpty()) {
+            float seen = Math.min(1, Math.min(noteAge, NOTE_TIME - noteAge) / NOTE_MOVE);
+            drawNote(canvas, width, notes.get(0), 1 - (1 - seen) * (1 - seen));
+        }
+        if (started < 1) drawStart(canvas, width, 1 - started);
+        if (gone > 0) drawGone(canvas, width, gone);
 
         if (!running) return;
         // What only glows does not need every frame, which saves work for weak TVs

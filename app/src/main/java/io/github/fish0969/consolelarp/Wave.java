@@ -42,7 +42,7 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
         setRenderer(this);
     }
 
-    /** @param withBands wide bands of light instead of the silk, @param colour one of those in Sky */
+    /** @param withBands a wide ribbon of light instead of the silk, @param colour one of those in Sky */
     void setLook(boolean withBands, int colour) {
         this.withBands = withBands;
         colours = Sky.of(withBands, colour);

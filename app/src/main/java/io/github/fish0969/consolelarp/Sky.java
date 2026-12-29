@@ -10,10 +10,10 @@ final class Sky {
             0.142f, 0.272f, 0.464f, 0.088f, 0.409f, 0.513f, 0.078f, 0.372f, 0.459f,
             0.180f, 0.375f, 0.463f, 0.508f, 0.779f, 0.828f, 0.099f, 0.450f, 0.500f};
     private static final float[] BANDS = {
-            0.110f, 0.170f, 0.520f, 0.110f, 0.170f, 0.520f, 0.090f, 0.150f, 0.480f,
-            0.160f, 0.250f, 0.620f, 0.160f, 0.260f, 0.630f, 0.140f, 0.230f, 0.600f,
-            0.250f, 0.370f, 0.760f, 0.260f, 0.390f, 0.780f, 0.230f, 0.350f, 0.740f,
-            0.390f, 0.560f, 0.880f, 0.400f, 0.570f, 0.890f, 0.370f, 0.540f, 0.870f};
+            0.008f, 0.176f, 0.592f, 0.006f, 0.142f, 0.500f, 0.006f, 0.128f, 0.488f,
+            0.010f, 0.196f, 0.612f, 0.008f, 0.160f, 0.530f, 0.008f, 0.140f, 0.504f,
+            0.016f, 0.226f, 0.640f, 0.014f, 0.198f, 0.586f, 0.014f, 0.166f, 0.540f,
+            0.036f, 0.266f, 0.690f, 0.036f, 0.252f, 0.650f, 0.036f, 0.214f, 0.590f};
 
     /** What there is to choose from: how far the first colour is turned in degrees, how strong it is, and how bright. */
     private static final float[][] COLOURS = {
@@ -34,7 +34,7 @@ final class Sky {
 
     static final int COUNT = COLOURS.length;
 
-    /** @param bands true for the wide bands of light, false for the silk */
+    /** @param bands true for the wide ribbon of light, false for the silk */
     static float[] of(boolean bands, int colour) {
         if (bands) return BANDS;
         float[] turn = turn(colour, COLOURS[colour][2]);

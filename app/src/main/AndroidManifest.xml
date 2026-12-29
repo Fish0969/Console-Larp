@@ -8,6 +8,10 @@
     <!-- Only to show whether the TV is online -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Only for removing ads, see AdBlocker -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+
     <!-- Without this, Android 11 and newer hides the other apps from us -->
     <queries>
         <intent>
@@ -53,5 +57,21 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".AdBlocker"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
+        <!-- No other app has this permission, only a computer with ADB -->
+        <receiver
+            android:name=".AdBlocker$Switch"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

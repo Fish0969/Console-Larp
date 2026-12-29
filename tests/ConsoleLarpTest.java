@@ -43,6 +43,9 @@ public final class ConsoleLarpTest {
         ConsoleLarp.Look removed = new ConsoleLarp.Look("ads=" + ads + "\nall=package:" + ads + " package:" + offers
                 + "\noff=package:" + ads + " package:" + offers);
         check(removed.removedAds().equals(List.of(ads)), "what the TV switched off itself stays off");
+        check(removed.adsAreOff() && !removed.blocksAds(), "an ad row that we switched off");
+        check(new ConsoleLarp.Look("blocker=io.github.fish0969.consolelarp").adsAreOff(), "Google's home screen without ads");
+        check(!new ConsoleLarp.Look("blocker=com.example.vpn\nads=").adsAreOff(), "the VPN of somebody else");
         check(new ConsoleLarp.Look("power=mWakefulness=Dreaming").asleep()
                 && !new ConsoleLarp.Look("power=mWakefulness=Awake").asleep(), "asleep or awake");
         ConsoleLarp.Look nothing = new ConsoleLarp.Look("");

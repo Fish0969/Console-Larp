@@ -6,11 +6,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.hardware.input.InputManager;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.InputDevice;
 import android.view.View;
 import android.widget.FrameLayout;
-import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -20,11 +21,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** The home screen itself: loads the apps, shows the menu and starts what is chosen. */
-public final class HomeActivity extends Activity {
+public final class HomeActivity extends Activity implements InputManager.InputDeviceListener {
 
     /** The styles that showStyle knows, and how many colours each has. The program on the computer has the same list. */
     private static final int[] COLOURS = {Sky.COUNT, 2, 1, 1, 1, 1, 1, 1, 1};
-    /** The one with the row of big tiles, wide bands of light flow behind it. */
+    /** The one with the row of big tiles, a wide ribbon of light flows behind it. */
     private static final int ROW = 7;
 
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
@@ -33,6 +34,7 @@ public final class HomeActivity extends Activity {
     private Wave wave;
     private Menu menu;
     private List<Apps.Column> columns;
+    private Facts facts;
     private int style, colour;
 
     @Override
@@ -75,6 +77,8 @@ public final class HomeActivity extends Activity {
         if (wanted < 0) wanted = saved.getInt("colour" + style, 0);
         colour = wanted < COLOURS[style] ? wanted : 0;
         saved.edit().putInt("style", style).putInt("colour" + style, colour).apply();
+        sounds.setStyle(style);
+        Tv.tried(this, style);
         String line = style + " " + colour + "\n";
         loader.execute(() -> {
             File folder = getExternalFilesDir(null);
@@ -112,7 +116,7 @@ public final class HomeActivity extends Activity {
         menu.requestFocus();
         // Its size already now, because it decides which apps are seen
         menu.layout(0, 0, screen.getWidth(), screen.getHeight());
-        if (columns != null) menu.setColumns(columns, stayOn);
+        if (columns != null) menu.load(columns, facts, stayOn);
     }
 
     @Override
@@ -121,11 +125,31 @@ public final class HomeActivity extends Activity {
         // Every time, because an app may have been installed or removed since
         loader.execute(() -> {
             List<Apps.Column> loaded = Apps.load(this);
+            Facts measured = Tv.load(this, loaded);
             runOnUiThread(() -> {
                 columns = loaded;
-                menu.setColumns(loaded, menu.chosenId());
+                facts = measured;
+                menu.load(loaded, measured, menu.chosenId());
+                for (Facts.Trophy trophy : measured.fresh) {
+                    menu.tell(R.drawable.line_trophy, getString(R.string.trophy_earned), trophy.name);
+                }
+                if (!measured.fresh.isEmpty()) sounds.trophy();
             });
         });
+    }
+
+    @Override
+    public void onInputDeviceAdded(int id) {
+        InputDevice device = InputDevice.getDevice(id);
+        if (Tv.isController(device)) menu.tell(R.drawable.line_controller, device.getName(), getString(R.string.connected));
+    }
+
+    @Override
+    public void onInputDeviceRemoved(int id) {
+    }
+
+    @Override
+    public void onInputDeviceChanged(int id) {
     }
 
     @Override
@@ -137,10 +161,12 @@ public final class HomeActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         wave.onResume();
         menu.setRunning(true);
+        getSystemService(InputManager.class).registerInputDeviceListener(this, null);
     }
 
     @Override
     protected void onPause() {
+        getSystemService(InputManager.class).unregisterInputDeviceListener(this);
         menu.setRunning(false);
         wave.onPause();
         super.onPause();
@@ -156,7 +182,8 @@ public final class HomeActivity extends Activity {
     @Override
     public void onBackPressed() {
         // There is nothing behind a home screen, so Back only closes us while we are a normal app
-        if (!menu.back() && !isHomeScreen()) super.onBackPressed();
+        if (menu.back()) sounds.back();
+        else if (!isHomeScreen()) super.onBackPressed();
     }
 
     private boolean isHomeScreen() {
@@ -173,11 +200,21 @@ public final class HomeActivity extends Activity {
             menu.setRunning(true);
             return;
         }
+        sounds.open();
+        // The pages of Android often lie over the menu, so it stays there
+        if (item.about != null) start(item);
+        else menu.leave(() -> start(item));
+    }
+
+    private void start(Apps.Item item) {
         try {
             startActivity(item.intent);
-            sounds.open();
+            if (item.about != null) return;
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+            Tv.opened(this, item.id);
         } catch (ActivityNotFoundException | SecurityException e) {
-            Toast.makeText(this, R.string.cannot_open, Toast.LENGTH_SHORT).show();
+            menu.stay();
+            menu.tell(R.drawable.line_about, item.name, getString(R.string.cannot_open));
         }
     }
 }

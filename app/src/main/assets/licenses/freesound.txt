@@ -1,0 +1,9 @@
+Sounds from https://freesound.org, all in the public domain:
+Creative Commons Zero 1.0 (CC0), https://creativecommons.org/publicdomain/zero/1.0/
+
+bubble_move   "menu click" by Leszek_Szary                  https://freesound.org/s/146721/
+channel_move  "Soft UI Button Click" by Jummit              https://freesound.org/s/528561/
+channel_open  "Affirmative decision chime" by Raclure       https://freesound.org/s/405547/
+channel_back  "hint.wav" by dland                          https://freesound.org/s/320181/
+
+Changes: made mono, cut at both ends, their loudness changed, and converted to Ogg Vorbis.

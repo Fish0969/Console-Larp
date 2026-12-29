@@ -8,14 +8,23 @@ import android.provider.Settings;
 import java.io.File;
 
 /**
- * The sounds of the menu, from the UI Utility Pack of JC Sounds, see assets/licenses.
- * Own sounds win: move.mp3 and open.mp3 (or .ogg, .wav) in
- * Android/data/io.github.fish0969.consolelarp/files/sounds on the device.
+ * The sounds of the menus. Every style has its own three, where they are from is in assets/licenses.
+ * Own sounds win: 0-move.mp3, 0-open.mp3 and 0-back.mp3 (or .ogg, .wav) for the first style, 1-move.mp3 for the second and so on,
+ * in Android/data/io.github.fish0969.consolelarp/files/sounds on the device.
  */
 final class Sounds {
 
+    /** Move, open and back, in the order of the styles in HomeActivity. */
+    private static final int[][] STYLES = {
+            {R.raw.cross_move, R.raw.cross_open, R.raw.cross_back}, {R.raw.tile_move, R.raw.tile_open, R.raw.tile_back},
+            {R.raw.page_move, R.raw.page_open, R.raw.page_back}, {R.raw.channel_move, R.raw.channel_open, R.raw.channel_back},
+            {R.raw.blade_move, R.raw.blade_open, R.raw.blade_back}, {R.raw.bubble_move, R.raw.bubble_open, R.raw.bubble_back},
+            {R.raw.cube_move, R.raw.cube_open, R.raw.cube_back}, {R.raw.row_move, R.raw.row_open, R.raw.row_back},
+            {R.raw.cover_move, R.raw.cover_open, R.raw.cover_back}};
+    private static final String[] NAMES = {"move", "open", "back"};
     // Loudness from 0 to 1: change these freely
-    private static final float MOVE_VOLUME = 0.35f, OPEN_VOLUME = 0.5f;
+    private static final float[] VOLUMES = {0.35f, 0.5f, 0.4f};
+    private static final float TROPHY_VOLUME = 0.6f;
 
     private final Context context;
     private final SoundPool pool = new SoundPool.Builder()
@@ -25,26 +34,38 @@ final class Sounds {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build())
             .build();
-    private final int move, open;
+    private final int[] now = new int[3];
+    private final int trophy;
 
     Sounds(Context context) {
         this.context = context;
-        move = load("move", R.raw.move);
-        open = load("open", R.raw.open);
+        trophy = pool.load(context, R.raw.trophy, 1);
     }
 
-    private int load(String name, int ours) {
+    void setStyle(int style) {
         File folder = context.getExternalFilesDir("sounds");
-        File[] own = folder == null ? null : folder.listFiles((in, file) -> file.startsWith(name + "."));
-        return own == null || own.length == 0 ? pool.load(context, ours, 1) : pool.load(own[0].getPath(), 1);
+        for (int i = 0; i < now.length; i++) {
+            String name = style + "-" + NAMES[i] + ".";
+            File[] own = folder == null ? null : folder.listFiles((in, file) -> file.startsWith(name));
+            if (now[i] != 0) pool.unload(now[i]);
+            now[i] = own == null || own.length == 0 ? pool.load(context, STYLES[style][i], 1) : pool.load(own[0].getPath(), 1);
+        }
     }
 
     void move() {
-        play(move, MOVE_VOLUME);
+        play(now[0], VOLUMES[0]);
     }
 
     void open() {
-        play(open, OPEN_VOLUME);
+        play(now[1], VOLUMES[1]);
+    }
+
+    void back() {
+        play(now[2], VOLUMES[2]);
+    }
+
+    void trophy() {
+        play(trophy, TROPHY_VOLUME);
     }
 
     void release() {

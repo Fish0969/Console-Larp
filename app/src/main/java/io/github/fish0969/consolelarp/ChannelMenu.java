@@ -9,34 +9,49 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.provider.Settings;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.function.Consumer;
 
-/** A fresh green room: big glossy panels stand one behind the other, and the names of the channels are above them. */
-final class ChannelMenu extends Menu {
+/**
+ * A fresh green room: big glossy panels stand one behind the other, and the names of the channels are above them.
+ * The first panel is the card of the user, and one channel has the news.
+ */
+final class ChannelMenu extends ScoreMenu {
 
     // Looks: change these freely
     private static final float WIDE = 630, HIGH = 480, ROUND = 8;
     // The middle of the first panel, the point where all panels would meet, and how fast they get smaller
     private static final float FRONT_X = 460, FRONT_Y = 612, FAR_X = 2573, FAR_Y = 570, DEPTH = 0.35f;
-    private static final int SEEN = 10;
+    private static final int SEEN = 10, BUBBLES = 9;
     // How far a panel flies out to the front, counted in panels, until nothing is left of it
     private static final float GONE = 0.8f;
+    /** From how far away the panels come at the start. */
+    private static final float FAR_START = 8;
     // Changing the channel: how many seconds it takes, which part of it a panel sinks, and how much later the next one starts
     private static final float CHANGE = 0.42f, SINK = 0.28f, LATER = 0.04f;
     private static final float ICON = 290, MIRROR = 130;
-    private static final float NAME_SIZE = 38, NAME_X = 27, NAME_Y = 67;
-    private static final int NAME = 0xFFF4F7EC, COUNTER = 0xFF666F74, HINT = 0xFFF0F2F4;
+    private static final float NAME_SIZE = 38, NAME_X = 27, NAME_Y = 72, FACT_SIZE = 28, FACT_Y = 34;
+    private static final int NAME = 0xFFF4F7EC, FACT = 0xFFC6D0B4, COUNTER = 0xFF666F74, HINT = 0xFFF0F2F4;
+    // The card: where its words are, the size of the small pictures, and how long the bubble says the same
+    private static final float CARD_X = 296, BUBBLE_X = 246, SMALL = 72, SMALL_GAP = 80;
+    private static final int LATEST = 4, SAY_TIME = 5000;
+    // The list of the achievements stands beside the first panel
+    private static final float LIST_LEFT = 806, LIST_MOST = 1000, ROW = 80;
+    private static final int ROWS = 6;
 
     /** The names of the channels, from the chosen one upwards: base line, size and how well they are seen. */
     private static final float LIST_X = 145;
@@ -48,13 +63,13 @@ final class ChannelMenu extends Menu {
             0xFF528203, 0xFF385A02, 0xFF1F3602, 0xFF152502};
     private static final float[] PANEL_PLACES = {0, 0.05f, 0.24f, 0.44f, 0.58f, 0.68f, 0.78f, 0.87f, 0.95f, 1};
 
-    /** The order of the channels, by the kinds in Apps. The last one is seen just above the first one. */
-    private static final int[] ORDER = {Apps.HOME, Apps.SETTINGS, Apps.APPS, Apps.PHOTOS, Apps.MUSIC,
+    /** The channels after the first one and the news, by the kinds in Apps. The last one is seen just above the first one. */
+    private static final int[] ORDER = {Apps.SETTINGS, Apps.APPS, Apps.PHOTOS, Apps.MUSIC,
             Apps.GAMES, Apps.VIDEO};
 
     private static final class Panel {
         final Apps.Item item;
-        String name;
+        String name, fact;
         /** The big silver icon of a green panel, or null when the app shows its own picture. */
         Bitmap icon;
         Shader picture, colours;
@@ -65,14 +80,21 @@ final class ChannelMenu extends Menu {
         }
     }
 
+    /** Behind the chosen row of the list. */
+    private static final LinearGradient ROW_LIGHT = new LinearGradient(0, 0, 0, ROW, new int[]{0xFFB4D21E, 0xFF8FBC0C, 0xFF5A8A04},
+            null, Shader.TileMode.CLAMP);
+    /** What the floor shows of the list. */
+    private static final LinearGradient ROW_MIRROR = new LinearGradient(0, HIGH, 0, HIGH + MIRROR, 0x58202C10, 0x00202C10, Shader.TileMode.CLAMP);
+
     private final List<Panel[]> channels = new ArrayList<>();
     private final List<String> names = new ArrayList<>();
     /** What is a green panel, and its icon. */
     private final Map<String, Integer> green;
     private final Map<Integer, Bitmap> silver = new HashMap<>();
 
-    private final Typeface normal, bold;
-    private final Bitmap room = drawRoom(), shadow = drawShadow(), gloss = drawGloss(), ball = drawBall(), user;
+    private final Typeface bold;
+    private final Bitmap room = drawRoom(), shadow = drawShadow(), gloss = drawGloss(), user, person, cup;
+    private final Bitmap ball = drawBall(0xFF5A8812, 0xFFB8DC3C), redBall = drawBall(0xFF9A2A1C, 0xFFF08A5C);
     private final Bitmap[] faces = {drawFace(0.48f, 3), drawFace(0.66f, 8), drawFace(0.12f, 21)};
 
     /** The list of names goes round endlessly, so this counts on and on: 7 can be the same channel as 0. */
@@ -81,16 +103,32 @@ final class ChannelMenu extends Menu {
     /** The channel before, and how much of the change to the new one is over, from 0 to 1. */
     private int before;
     private float change = 1;
+    /** What of the change is seen now: change, or how far the list of the achievements has come. */
+    private float stage;
     /** Which panel of how many is in front, or null when that has changed. */
     private String counter;
 
+    /** What was opened last, for the card, and what its bubble says, one after the other. */
+    private final List<Bitmap> latest = new ArrayList<>();
+    private final List<String> sayings = new ArrayList<>();
+    private final Rect square = new Rect();
+    /** The point of the bubble, towards the user. */
+    private final Path tail = new Path();
+    /** The first row of the list that is seen, and where the drawing is on its way there. */
+    private int first;
+    private float scroll;
+
     ChannelMenu(Context context, Consumer<Apps.Item> open, Runnable moved) {
         super(context, open, moved);
-        normal = Typeface.createFromAsset(context.getAssets(), "selawik.ttf");
         bold = Typeface.createFromAsset(context.getAssets(), "selawik-semibold.ttf");
         green = loadPageIcons();
-        loadIcon(R.drawable.line_user);
         user = drawUser();
+        person = drawSilver(R.drawable.line_user);
+        cup = drawSilver(R.drawable.line_trophy);
+        tail.moveTo(BUBBLE_X + 24, 76);
+        tail.lineTo(BUBBLE_X - 16, 112);
+        tail.lineTo(BUBBLE_X + 62, 80);
+        tail.close();
     }
 
     // ---- What is in which channel ----
@@ -98,35 +136,81 @@ final class ChannelMenu extends Menu {
     @Override
     void setColumns(List<Apps.Column> columns, String stayOn) {
         List<List<Apps.Item>> kinds = Apps.byKind(columns), lines = new ArrayList<>();
-        // The first channel ends with the settings, so that also with few apps its panels reach far into the room
-        if (!kinds.get(Apps.SETTINGS).isEmpty()) kinds.get(Apps.HOME).add(kinds.get(Apps.SETTINGS).get(0));
+        List<Apps.Item> recent = recent(columns, facts), first = new ArrayList<>();
+        prepare(recent);
+        // The first channel: the card, the apps that were used last, and some settings, so that its panels always reach far into the room
+        first.add(card);
+        first.addAll(recent.subList(0, Math.min(3, recent.size())));
+        for (Apps.Item item : kinds.get(Apps.SETTINGS)) {
+            if (item.id.equals(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) || item.id.equals(Settings.ACTION_SETTINGS)) first.add(1, item);
+        }
+        Collections.rotate(first.subList(1, first.size()), Math.min(3, recent.size()));
+        for (Apps.Item item : kinds.get(Apps.HOME)) if (item.about != null) first.add(item);
+
         channels.clear();
         names.clear();
         text.setTypeface(normal);
-        text.setTextSize(NAME_SIZE);
-        for (int kind : ORDER) {
-            List<Apps.Item> items = kinds.get(kind);
-            if (items.isEmpty()) continue;
-            Panel[] panels = new Panel[items.size()];
-            for (int i = 0; i < panels.length; i++) panels[i] = load(items.get(i), i);
-            channels.add(panels);
-            names.add(getContext().getString(Apps.NAMES[kind]));
-            lines.add(items);
+        addChannel(lines, getContext().getString(R.string.column_home), first, null);
+        addChannel(lines, getContext().getString(R.string.spotlight), new ArrayList<>(news), newsLines);
+        for (int kind : ORDER) addChannel(lines, getContext().getString(Apps.NAMES[kind]), kinds.get(kind), null);
+        fillCard(recent);
+        setMenu(lines, 0, -1, stayOn);
+    }
+
+    /** @param facts the lines under the names, or null for the usual ones */
+    private void addChannel(List<List<Apps.Item>> lines, String name, List<Apps.Item> items, List<String> facts) {
+        if (items.isEmpty()) return;
+        Panel[] panels = new Panel[items.size()];
+        for (int i = 0; i < panels.length; i++) {
+            panels[i] = load(items.get(i), i, facts == null ? factOf(items.get(i)) : facts.get(i));
         }
-        if (lines.isEmpty()) {
-            this.lines = lines;
-            return;
+        channels.add(panels);
+        names.add(name);
+        lines.add(items);
+    }
+
+    /** What the card shows and says. */
+    private void fillCard(List<Apps.Item> recent) {
+        latest.clear();
+        for (Apps.Item item : recent) {
+            if (latest.size() < LATEST && facts.app(item.id).last > 0) latest.add(item.picture.bitmap);
         }
-        setLines(lines, 0, stayOn);
+        sayings.clear();
+        sayings.add(getContext().getString(R.string.welcome));
+        for (Facts.Trophy trophy : facts.earned()) if (sayings.size() == 1) sayings.add(say(R.string.unlocked, trophy.name));
+        if (!news.isEmpty()) sayings.add(say(facts.app(news.get(0).id).installed == facts.app(news.get(0).id).updated
+                ? R.string.installed : R.string.updated, news.get(0).name));
+        for (Facts.Controller controller : facts.controllers) {
+            if (controller.battery >= 0) sayings.add(getContext().getString(R.string.battery, controller.battery));
+        }
+        text.setTypeface(normal);
+        text.setTextSize(FACT_SIZE);
+        sayings.replaceAll(words -> shorten(words, WIDE - BUBBLE_X - 70));
+    }
+
+    @Override
+    void show(String stayOn) {
+        super.show(stayOn);
+        counter = null;
+        first = 0;
+        scroll = 0;
+        if (inside) return;
         turn = before = line;
         turnPosition = turn;
         change = 1;
-        counter = null;
     }
 
-    private Panel load(Apps.Item item, int index) {
+    private Panel load(Apps.Item item, int index, String fact) {
         Panel panel = new Panel(item);
+        text.setTextSize(NAME_SIZE);
         panel.name = shorten(item.name, WIDE - 2 * NAME_X);
+        text.setTextSize(FACT_SIZE);
+        panel.fact = shorten(fact, WIDE - 2 * NAME_X);
+        if (item == card) {
+            panel.icon = person;
+            panel.mirror = drawMirror(panel, index);
+            return panel;
+        }
         Integer icon = green.get(item.id);
         if (icon != null) {
             panel.icon = silver.computeIfAbsent(icon, this::drawSilver);
@@ -153,13 +237,18 @@ final class ChannelMenu extends Menu {
 
     @Override
     String lineName() {
-        return names.get(line);
+        return inside ? card.name : names.get(line);
     }
 
     @Override
     void go(int x, int y) {
         if (lines.isEmpty()) return;
         counter = null;
+        if (inside) {
+            move(0, y);
+            return;
+        }
+        opened = 0; // no need to wait until the list is gone
         if (y == 0) {
             move(0, x);
             return;
@@ -182,19 +271,31 @@ final class ChannelMenu extends Menu {
         boolean moving = super.animate(seconds);
         turnPosition = Motion.approach(turnPosition, turn, seconds);
         change = Math.min(1, change + seconds / CHANGE);
-        return moving || turnPosition != turn || change != 1;
+        if (inside) first = Motion.firstSeen(first, place[0], ROWS);
+        scroll = Motion.approach(scroll, first, seconds);
+        return moving || turnPosition != turn || change != 1 || scroll != first;
     }
 
     @Override
     void drawMenu(Canvas canvas, float width, long now) {
         fill(Color.WHITE);
         drawInto(canvas, room, 0, 0, width, 1080);
+        drawBubbles(canvas, width, now);
         drawStatus(canvas, width);
         if (lines.isEmpty()) return;
 
-        if (change < 1) drawPanels(canvas, before, true, width);
-        drawPanels(canvas, line, false, width);
-        drawList(canvas);
+        stage = change;
+        if (opened > 0) {
+            // Only the first panel stays, the list comes out of the floor where the others were
+            stage = opened;
+            drawPanels(canvas, 0, true, width, now);
+            drawGoals(canvas, width);
+        } else {
+            if (change < 1) drawPanels(canvas, before, true, width, now);
+            drawPanels(canvas, line, false, width, now);
+        }
+        drawList(canvas, Math.max(0, 1 - 2 * opened));
+        if (opened > 0.5f) drawTitle(canvas, card.name, LIST_Y[0], LIST_SIZE[0], 1, 2 * opened - 1);
 
         text.setTypeface(normal);
         text.setTextSize(30);
@@ -205,10 +306,24 @@ final class ChannelMenu extends Menu {
         canvas.drawText(counter, LIST_X, 891, text);
     }
 
+    /** Pale rings that rise slowly in the green light. */
+    private void drawBubbles(Canvas canvas, float width, long now) {
+        for (int i = 0; i < BUBBLES; i++) {
+            float way = (now / 1000f / (34 + 7 * i) + 0.618f * i) % 1;
+            float size = 12 + 9 * (i * 5 % 7), x = width * (0.3f + 0.7f * (0.37f * i % 1)) + 40 * (float) Math.sin(now / 4000.0 + i);
+            float seen = 4 * way * (1 - way);
+            stroke(fade(0xFFE8FFD0, 0.16f * seen), 3);
+            canvas.drawCircle(x, 520 - 460 * way, size, paint);
+            fill(fade(0xFFE8FFD0, 0.05f * seen));
+            canvas.drawCircle(x, 520 - 460 * way, size, paint);
+        }
+    }
+
     /** @param old true for the channel that was just left: its panels sink into the floor before the new ones rise */
-    private void drawPanels(Canvas canvas, int channel, boolean old, float width) {
+    private void drawPanels(Canvas canvas, int channel, boolean old, float width, long now) {
         Panel[] panels = channels.get(channel);
-        float position = placePosition[channel];
+        // While the achievements are open, the card was the one in front. At the start all panels come from far away
+        float position = opened > 0 ? 0 : placePosition[channel] - FAR_START * (1 - ease(started * 1.2f - 0.15f));
         for (int i = Math.min(panels.length - 1, (int) position + SEEN); i >= 0; i--) {
             float away = i - position;
             if (away <= -GONE) return;
@@ -217,10 +332,11 @@ final class ChannelMenu extends Menu {
             // The one that flies out to the left fades, and so do the ones that are very far away
             float alpha = Math.min(1, Math.min((away + GONE) / 0.45f, (SEEN - away) / 3));
             float up = up(away, old);
-            if (up == 0) continue;
+            if (up == 0 || opened >= 0.5f && i == 0) continue;
             canvas.save();
             canvas.translate(x, FAR_Y + (FRONT_Y + HIGH / 2 - FAR_Y) * size);
-            canvas.scale(size, size * up);
+            // The card turns around when the achievements come
+            canvas.scale(size * (i == 0 && opened > 0 ? Math.max(0, 1 - 2 * opened) : 1), size * up);
             canvas.translate(-WIDE / 2, -HIGH);
             // Where the panel in front of this one ends
             float front = 1 / (1 + DEPTH * (away - 1)), edge = (middle(front) + WIDE / 2 * front - x) / size + WIDE / 2;
@@ -231,9 +347,11 @@ final class ChannelMenu extends Menu {
             drawInto(canvas, panels[i].mirror, 0, HIGH, WIDE, HIGH + MIRROR);
             canvas.restore();
             drawPanel(canvas, panels[i], i, alpha);
+            if (panels[i].item == card) drawCard(canvas, alpha, now);
             // Only the first two names can be read, the others are partly behind a panel
             float name = alpha * Math.max(0, Math.min(1, (1.15f - away) / 0.15f));
-            drawName(canvas, panels[i].name, name);
+            drawName(canvas, panels[i], name);
+            if (away > -0.5f && away < 0.5f) drawShine(canvas, 1 - 2 * Math.abs(away), now);
             if (behind) {
                 // While the panel in front sinks, its shadow goes first
                 float high = Math.max(0, 4 * up(away - 1, old) - 3);
@@ -242,14 +360,15 @@ final class ChannelMenu extends Menu {
             }
             canvas.scale(1, -1);
             canvas.translate(0, -2 * HIGH);
-            drawName(canvas, panels[i].name, name * 0.13f);
+            drawName(canvas, panels[i], name * 0.13f);
             canvas.restore();
         }
     }
 
     /** How much of a panel is above the floor, from 0 to 1. The first one moves first. */
     private float up(float away, boolean old) {
-        float time = change - LATER * Math.max(0, Math.min(5, away));
+        if (opened > 0 && away == 0) return 1; // the card stays
+        float time = stage - LATER * Math.max(0, Math.min(5, away));
         float part = Math.max(0, Math.min(1, old ? 1 - time / SINK : (time - SINK) / (1 - SINK - 5 * LATER)));
         return part * part * (3 - 2 * part);
     }
@@ -263,8 +382,8 @@ final class ChannelMenu extends Menu {
         fill(fade(Color.WHITE, alpha));
         if (panel.icon != null) {
             drawInto(canvas, faces[index % faces.length], 0, 0, WIDE, HIGH);
-            float k = ICON / 180;
-            drawInto(canvas, panel.icon, WIDE / 2 - 110 * k, 203 - 110 * k, WIDE / 2 + 110 * k, 203 + 190 * k);
+            if (panel.item == card) drawBig(canvas, panel.icon, 146, 208, 250);
+            else drawBig(canvas, panel.icon, WIDE / 2, 197, ICON);
             return;
         }
         box.set(0, 0, WIDE, HIGH);
@@ -285,12 +404,134 @@ final class ChannelMenu extends Menu {
         paint.setShader(null);
     }
 
-    private void drawName(Canvas canvas, String name, float alpha) {
+    /** A silver icon with its mirror image. x and y are the middle. */
+    private void drawBig(Canvas canvas, Bitmap icon, float x, float y, float size) {
+        float k = size / 180;
+        drawInto(canvas, icon, x - 110 * k, y - 110 * k, x + 110 * k, y + 190 * k);
+    }
+
+    /** A soft light wanders over the glass of the panel in front. */
+    private void drawShine(Canvas canvas, float alpha, long now) {
+        canvas.save();
+        canvas.clipRect(4, 4, WIDE - 4, HIGH - 4);
+        drawLight(canvas, WIDE * (0.5f + 0.42f * (float) Math.sin(now / 2300.0)), 30, 460, 210, fade(0xFFFFFFD8, 0.3f * alpha));
+        canvas.restore();
+    }
+
+    /** The words on the card of the user: a bubble with something new, the points, and what was opened last. */
+    private void drawCard(Canvas canvas, float alpha, long now) {
+        int saying = (int) (now / SAY_TIME % sayings.size());
+        float time = now % SAY_TIME / 1000f, seen = ease(time / 0.3f) * ease((SAY_TIME / 1000f - time) / 0.3f);
+        text.setTypeface(normal);
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setTextSize(FACT_SIZE);
+        fill(fade(0xFFF6F8F2, alpha * 0.95f));
+        canvas.drawRoundRect(BUBBLE_X, 24, WIDE - 24, 82, 29, 29, paint);
+        canvas.drawPath(tail, paint);
+        text.setColor(fade(0xFF3A4430, alpha * seen));
+        canvas.drawText(sayings.get(saying), BUBBLE_X + 24, 63, text);
+
+        text.setTextSize(40);
+        shadowText(canvas, level, CARD_X, 156, NAME, alpha);
+        text.setTextSize(34);
+        shadowText(canvas, score, CARD_X, 204, NAME, alpha);
+        drawIcon(canvas, R.drawable.line_trophy, CARD_X + text.measureText(score) + 28, 193, 34, fade(NAME, alpha));
+        if (latest.isEmpty()) return;
+        text.setTextSize(26);
+        shadowText(canvas, getContext().getString(R.string.latest_apps), CARD_X, 250, NAME, alpha);
+        fill(fade(Color.WHITE, alpha));
+        for (int i = 0; i < latest.size(); i++) {
+            Bitmap picture = latest.get(i);
+            // The middle of a wide picture
+            int edge = (picture.getWidth() - picture.getHeight()) / 2;
+            square.set(edge, 0, picture.getWidth() - edge, picture.getHeight());
+            box.set(CARD_X + i * SMALL_GAP, 264, CARD_X + i * SMALL_GAP + SMALL, 264 + SMALL);
+            canvas.drawBitmap(picture, square, box, paint);
+        }
+    }
+
+    private void drawName(Canvas canvas, Panel panel, float alpha) {
         if (alpha <= 0) return;
         text.setTypeface(normal);
-        text.setTextSize(NAME_SIZE);
         text.setTextAlign(Paint.Align.LEFT);
-        shadowText(canvas, name, NAME_X, HIGH - NAME_Y, NAME, alpha);
+        text.setTextSize(NAME_SIZE);
+        shadowText(canvas, panel.name, NAME_X, HIGH - NAME_Y, NAME, alpha);
+        text.setTextSize(FACT_SIZE);
+        shadowText(canvas, panel.fact, NAME_X, HIGH - FACT_Y, FACT, alpha);
+    }
+
+    /** The chosen achievement on the first panel, and all of them in a list beside it. */
+    private void drawGoals(Canvas canvas, float width) {
+        float there = ease((opened - 0.5f) * 2);
+        if (there == 0) return;
+        Goal goal = goals.get(inside ? place[0] : 0);
+        canvas.save();
+        canvas.translate(FRONT_X, FRONT_Y - HIGH / 2);
+        canvas.save();
+        canvas.scale(2 * opened - 1, 1);
+        canvas.translate(-WIDE / 2, 0);
+        fill(Color.WHITE);
+        drawInto(canvas, faces[0], 0, 0, WIDE, HIGH);
+        drawInto(canvas, channels.get(0)[0].mirror, 0, HIGH, WIDE, HIGH + MIRROR);
+        fill(fade(Color.WHITE, goal.earned ? 1 : 0.35f));
+        drawBig(canvas, cup, WIDE / 2, 160, 230);
+        text.setTypeface(normal);
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setTextSize(NAME_SIZE);
+        shadowText(canvas, goal.item.name, NAME_X, HIGH - 112, NAME, 1);
+        text.setTextSize(FACT_SIZE);
+        shadowText(canvas, goal.item.about, NAME_X, HIGH - 72, NAME, 1);
+        shadowText(canvas, goal.state, NAME_X, HIGH - 32, FACT, 1);
+        if (!goal.earned) {
+            fill(0xFF0C1602);
+            canvas.drawRoundRect(WIDE / 2, HIGH - 48, WIDE - NAME_X, HIGH - 34, 7, 7, paint);
+            fill(0xFFC4DE2A);
+            canvas.drawRoundRect(WIDE / 2, HIGH - 48, mix(WIDE / 2 + 14, WIDE - NAME_X, goal.progress), HIGH - 34, 7, 7, paint);
+        }
+        canvas.restore();
+
+        canvas.translate(LIST_LEFT - FRONT_X, HIGH);
+        canvas.scale(1, there);
+        canvas.translate(0, -HIGH);
+        drawRows(canvas, Math.min(LIST_MOST, width - LIST_LEFT - LIST_X));
+        canvas.restore();
+    }
+
+    private void drawRows(Canvas canvas, float wide) {
+        fill(Color.WHITE);
+        paint.setShader(ROW_MIRROR);
+        canvas.drawRect(0, HIGH, wide, HIGH + MIRROR, paint);
+        paint.setShader(null);
+        fill(0xD0101C04);
+        canvas.drawRoundRect(0, 0, wide, HIGH, ROUND, ROUND, paint);
+        stroke(0x60E8FFB0, 2);
+        canvas.drawRoundRect(1, 1, wide - 1, HIGH - 1, ROUND, ROUND, paint);
+        canvas.save();
+        canvas.clipRect(3, 3, wide - 3, HIGH - 3);
+        float chosen = ((inside ? placePosition[0] : 0) - scroll) * ROW;
+        fill(Color.WHITE);
+        paint.setShader(ROW_LIGHT);
+        canvas.save();
+        canvas.translate(0, chosen);
+        canvas.drawRect(3, 0, wide - 3, ROW, paint);
+        canvas.restore();
+        paint.setShader(null);
+        text.setTextSize(34);
+        for (int i = (int) scroll; i < Math.min(goals.size(), scroll + ROWS); i++) {
+            Goal goal = goals.get(i);
+            float y = (i - scroll) * ROW + ROW / 2;
+            int colour = goal.earned || inside && i == place[0] ? NAME : 0x90D8E0C8;
+            fill(0x30E8FFB0);
+            canvas.drawRect(20, y + ROW / 2 - 1, wide - 20, y + ROW / 2 + 1, paint);
+            drawIcon(canvas, R.drawable.line_trophy, 54, y, 46, colour);
+            text.setColor(colour);
+            text.setTextAlign(Paint.Align.LEFT);
+            canvas.drawText(goal.item.name, 96, y + 12, text);
+            text.setTextAlign(Paint.Align.RIGHT);
+            canvas.drawText(goal.points, wide - 30, y + 12, text);
+        }
+        text.setTextAlign(Paint.Align.LEFT);
+        canvas.restore();
     }
 
     /** Letters with a thin dark edge at the lower right. */
@@ -302,53 +543,96 @@ final class ChannelMenu extends Menu {
     }
 
     /** The names of the channels: the chosen one is at the bottom, the ones above it are smaller and paler. */
-    private void drawList(Canvas canvas) {
+    private void drawList(Canvas canvas, float seen) {
+        if (seen == 0) return;
         int count = names.size(), last = LIST_Y.length - 1;
         text.setTextAlign(Paint.Align.LEFT);
         for (int i = (int) Math.ceil(turnPosition); turnPosition - i < Math.min(count, last); i--) {
-            drawChannel(canvas, i, turnPosition - i, count);
+            drawChannel(canvas, i, turnPosition - i, count, seen);
         }
         // The one that leaves downwards, or comes from there
         int below = (int) Math.ceil(turnPosition);
-        if (below != turnPosition) drawChannel(canvas, below, turnPosition - below, count);
+        if (below != turnPosition) drawChannel(canvas, below, turnPosition - below, count, seen);
     }
 
     /** @param up how many places above the chosen one, can be a bit below 0 */
-    private void drawChannel(Canvas canvas, int index, float up, int count) {
+    private void drawChannel(Canvas canvas, int index, float up, int count, float seen) {
         int at = Math.max(0, Math.min(LIST_Y.length - 2, (int) Math.floor(up)));
         float part = up - at;
         // With few channels the same name leaves at the top and comes in at the bottom, but it is never seen twice
         float alpha = up < 0 ? 1 + 2.2f * up : mix(LIST_SEEN[at], LIST_SEEN[at + 1], part) * Math.min(1, 2 * (count - up) - 1);
         if (alpha <= 0) return;
-        float near = Math.max(0, 1 - Math.abs(up));
+        drawTitle(canvas, names.get(Math.floorMod(index, count)), mix(LIST_Y[at], LIST_Y[at + 1], part),
+                mix(LIST_SIZE[at], LIST_SIZE[at + 1], part), Math.max(0, 1 - Math.abs(up)), alpha * seen);
+    }
+
+    /** @param near 1 when it is the chosen one, which has a small square before it */
+    private void drawTitle(Canvas canvas, String name, float y, float size, float near, float alpha) {
         text.setTypeface(bold);
-        text.setTextSize(mix(LIST_SIZE[at], LIST_SIZE[at + 1], part));
-        float y = mix(LIST_Y[at], LIST_Y[at + 1], part);
-        shadowText(canvas, names.get(Math.floorMod(index, count)), LIST_X, y, Color.WHITE, alpha);
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setTextSize(size);
+        shadowText(canvas, name, LIST_X, y, Color.WHITE, alpha);
         fill(fade(0xFFE2E8DA, near * near * near * Math.min(1, alpha)));
         box.set(LIST_X - 22, y - 30, LIST_X - 6, y - 14);
         canvas.drawRoundRect(box, 3, 3, paint);
     }
 
-    /** The time and a blank user at the top right, and what the middle button does at the bottom left. */
+    /** The time, the points and a blank user at the top right, and what the button does at the bottom left. */
     private void drawStatus(Canvas canvas, float width) {
+        fill(Color.WHITE);
         drawInto(canvas, user, width - 243, 96, width - 145, 194);
         text.setTypeface(normal);
         text.setTextSize(37);
         text.setTextAlign(Paint.Align.RIGHT);
-        shadowText(canvas, clock(), width - 256, 157, NAME, 1);
+        shadowText(canvas, clock(), width - 256, 131, NAME, 1);
+        shadowText(canvas, score, width - 300, 181, NAME, 1);
+        drawIcon(canvas, R.drawable.line_trophy, width - 274, 169, 36, NAME);
 
         fill(Color.WHITE);
-        drawInto(canvas, ball, 146, 955, 190, 999);
+        drawInto(canvas, inside ? redBall : ball, 146, 955, 190, 999);
         text.setTextAlign(Paint.Align.CENTER);
         text.setTypeface(bold);
         text.setTextSize(25);
-        text.setColor(0xFF1C2E04);
-        canvas.drawText("A", 168, 985, text);
+        text.setColor(inside ? 0xFF3A0A04 : 0xFF1C2E04);
+        canvas.drawText(inside ? "B" : "A", 168, 985, text);
         text.setTypeface(normal);
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(30);
-        shadowText(canvas, getContext().getString(R.string.select), 198, 988, HINT, 1);
+        shadowText(canvas, getContext().getString(inside ? R.string.back : R.string.select), 198, 988, HINT, 1);
+    }
+
+    // ---- Coming and going ----
+
+    @Override
+    float startTime() {
+        return 1.4f;
+    }
+
+    /** A bright light over the horizon gets smaller, and the panels fly out of it. */
+    @Override
+    void drawStart(Canvas canvas, float width, float left) {
+        fill(fade(0xFFF4FBE4, ease(left * 2.2f - 1.2f)));
+        canvas.drawRect(0, 0, width, 1080, paint);
+        float light = ease(left * 1.3f);
+        drawLight(canvas, width * 0.8f, FAR_Y, width * (0.3f + 1.9f * light), 1500 * light, fade(0xFFF0FFC8, light));
+    }
+
+    /** The panel in front comes even nearer, until it is dark. */
+    @Override
+    void drawGone(Canvas canvas, float width, float gone) {
+        if (gone < 1 && !lines.isEmpty() && !inside) {
+            float near = gone * gone, size = 1 + 1.9f * near;
+            Panel panel = channels.get(line)[place[line]];
+            canvas.save();
+            canvas.translate(mix(FRONT_X, width / 2, ease(gone)), mix(FRONT_Y, 540, ease(gone)));
+            canvas.scale(size, size);
+            canvas.translate(-WIDE / 2, -HIGH / 2);
+            drawPanel(canvas, panel, place[line], 1);
+            drawName(canvas, panel, 1 - gone);
+            canvas.restore();
+        }
+        fill(fade(Color.BLACK, ease(gone * 1.7f - 0.7f)));
+        canvas.drawRect(0, 0, width, 1080, paint);
     }
 
     // ---- Soft pictures, made once because they are the same in every frame ----
@@ -557,15 +841,15 @@ final class ChannelMenu extends Menu {
         return bitmap;
     }
 
-    /** The green button beside the hint. */
-    private static Bitmap drawBall() {
+    /** The round button beside the hint. */
+    private static Bitmap drawBall(int colour, int bright) {
         Bitmap bitmap = Bitmap.createBitmap(66, 66, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         light(canvas, paint, 33, 35, 33, 31, 0xA0203008);
-        paint.setColor(0xFF5A8812);
+        paint.setColor(colour);
         canvas.drawCircle(33, 33, 26, paint);
-        light(canvas, paint, 33, 46, 26, 22, 0xFFB8DC3C);
+        light(canvas, paint, 33, 46, 26, 22, bright);
         light(canvas, paint, 33, 18, 22, 13, 0xE0F4FFC8);
         return bitmap;
     }

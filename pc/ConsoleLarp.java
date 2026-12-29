@@ -82,7 +82,7 @@ public final class ConsoleLarp {
 
     /**
      * What only brings ads to the home screen. Apps, analytics and everything we are not sure about stay out of this.
-     * On Google TV the ads are a part of the home screen itself, so there our menu is what removes them.
+     * On Google TV the ads are a part of the home screen itself, there AdBlocker in our app keeps it from loading them.
      */
     private static final List<String> ADS = List.of(
             "com.google.android.tvrecommendations", // Google: the row with sponsored films
@@ -164,12 +164,15 @@ public final class ConsoleLarp {
     private static final String BEFORE_FILE = "/data/local/tmp/console-larp-before";
     /** The ads that we switched off, so nothing else is switched on again. */
     private static final String ADS_FILE = "/data/local/tmp/console-larp-ads";
+    /** Android keeps the app that is written here running, also after the TV was off. See AdBlocker in the app. */
+    private static final String BLOCKER = "always_on_vpn_app";
     private static final String HOME = "-a android.intent.action.MAIN -c android.intent.category.HOME";
     /** Everything we want to know about a TV in one go, one line for each. */
     private static final String QUESTIONS = "echo boot=$(getprop sys.boot_completed)"
             + "; echo style=$(cat " + STYLE_FILE + " 2>/dev/null)"
             + "; echo before=$(cat " + BEFORE_FILE + " 2>/dev/null)"
             + "; echo ads=$(cat " + ADS_FILE + " 2>/dev/null)"
+            + "; echo blocker=$(settings get secure " + BLOCKER + ")"
             + "; echo home=$(cmd package resolve-activity --brief " + HOME + " | tail -n 1)"
             + "; echo homes=$(cmd package query-activities --brief " + HOME + " | grep /)"
             + "; echo screen=$(dumpsys activity activities 2>/dev/null | grep ResumedActivity)"
@@ -256,6 +259,19 @@ public final class ConsoleLarp {
         List<String> removedAds() {
             List<String> ours = List.of(get("ads").split("\\s+"));
             return only(ADS, true).stream().filter(ours::contains).toList();
+        }
+
+        /** The home screen of Google gets no internet, so it cannot load ads. */
+        boolean blocksAds() {
+            return get("blocker").equals(APP);
+        }
+
+        boolean adsAreOff() {
+            return blocksAds() || !removedAds().isEmpty();
+        }
+
+        boolean hasGoogleHome() {
+            return LAUNCHERS.stream().anyMatch(app -> has("all", app));
         }
 
         /** Those of the apps that are on this TV and switched off, or not. */
@@ -413,14 +429,10 @@ public final class ConsoleLarp {
         boolean ownHome = ready && look.hasOwnHome();
         power.set(usable || on, on, on ? "Off: the normal Android TV comes back."
                 : ownHome ? "On: Console Larp opens, your home screen stays." : "On: Console Larp becomes the home screen.");
-        if (!ready || !look.only(ADS, false).isEmpty()) {
-            noAds.set(ready, false, "Switches off what brings ads to the home screen.");
-        } else if (!look.removedAds().isEmpty()) {
+        if (ready && look.adsAreOff()) {
             noAds.set(true, true, "Off: everything comes back as it was.");
-        } else if (ownHome) {
-            noAds.set(false, false, "The ads are in Google's home screen, not in yours.");
-        } else if (look.has("all", LAUNCHERS.get(0))) {
-            noAds.set(false, on, on ? "Google's home screen is off, and its ads with it." : "Switch Console Larp on, that removes them here.");
+        } else if (!ready || look.hasGoogleHome() || !look.only(ADS, false).isEmpty()) {
+            noAds.set(ready, false, "On: no ads on the normal home screen. Works without the menu.");
         } else {
             noAds.set(false, false, "This TV has nothing that we know to bring ads.");
         }
@@ -832,26 +844,63 @@ public final class ConsoleLarp {
         for (int i = 0; i < 20 && ask().onScreen(); i++) pause(200);
     }
 
+    /** Works also when our menu is not used, but the app has to be on the TV for it. */
     private void switchAds(boolean remove) {
         Look tv = ask();
         List<String> apps = remove ? tv.only(ADS, false) : tv.removedAds();
         // Written down first: if the connection breaks now, it can still be undone
         if (remove) shell("echo '" + String.join(" ", apps) + " " + String.join(" ", tv.removedAds()) + "' > " + ADS_FILE);
         for (String app : apps) shell(remove ? "pm disable-user --user 0 " + app : "pm enable " + app);
+        if (!remove) {
+            if (tv.blocksAds()) block(false);
+        } else if (tv.hasGoogleHome()) {
+            String other = tv.get("blocker");
+            if (other.contains(".") && !other.equals(APP)) {
+                notice("The TV always uses a VPN, " + other + ". Only one of the two can run.");
+                return;
+            }
+            // An app from before this was possible does not know what to do, so then it is installed again
+            if (!(tv.installed() && block(true)) && !(put() && block(true))) {
+                block(false);
+                notice("The TV does not allow this.");
+                return;
+            }
+            // Its ads are loaded already, so it has to start again
+            for (String home : tv.only(LAUNCHERS, false)) shell("am force-stop " + home);
+        }
         tv = ask();
         if (!(remove ? tv.only(ADS, false) : tv.removedAds()).isEmpty()) notice("The TV does not allow all of this.");
     }
 
+    /** Tells AdBlocker in the app to start or stop. Says whether it really did. */
+    private boolean block(boolean on) {
+        String tell = "am broadcast --include-stopped-packages -n '" + APP + "/" + APP + ".AdBlocker$Switch' --ez on " + on;
+        String allow = "appops set " + APP + " ACTIVATE_VPN ", always = " secure " + BLOCKER;
+        // The app needs the permission as long as it runs
+        shell(on ? allow + "allow; settings put" + always + " " + APP + "; " + tell
+                : "settings delete" + always + "; " + tell + "; " + allow + "default");
+        for (int i = 0; i < 15; i++) {
+            if (shell("dumpsys activity services " + APP + "/.AdBlocker").contains("ServiceRecord{") == on) return true;
+            pause(300);
+        }
+        return false;
+    }
+
     private void install() {
+        if (!put()) return;
+        old = null;
+        if (ask().blocksAds()) block(true); // A new app does not start this itself
+        shell("am start -n " + APP + "/.HomeActivity");
+    }
+
+    /** Puts our app on the TV, without opening it. */
+    private boolean put() {
         // shortcut: takes the app that was built here, a release needs it next to this program
         String answer = adb(180, "-s", used, "install", "-r", "../app/build/outputs/apk/debug/app-debug.apk");
-        if (answer.contains("Success")) {
-            old = null;
-            shell("am start -n " + APP + "/.HomeActivity");
-            return;
-        }
+        if (answer.contains("Success")) return true;
         String[] lines = answer.split("\\R");
         notice("It could not be installed. " + lines[lines.length - 1]);
+        return false;
     }
 
     private void use(Tv tv) {
@@ -979,10 +1028,7 @@ public final class ConsoleLarp {
         if (look.isHome()) return "Click a style, and the TV changes at once.";
         if (look.hasOwnHome()) return "The Home button opens your own home screen on this TV. That stays as it is.";
         if (look.onScreen()) return "The Home button still opens the old home screen here. Click a style to change that.";
-        // Its banner is a part of the home screen itself, so nothing can be switched off for it
-        if (look.get("home").startsWith(LAUNCHERS.get(0)) && !look.removedAds().isEmpty())
-            return "Google's home screen keeps its big banner. Only Console Larp is without it.";
-        return "The normal Android TV is on. Click a style to bring Console Larp back.";
+        return "The normal Android TV is on" + (look.adsAreOff() ? ", without ads" : "") + ". Click a style to bring Console Larp back.";
     }
 
     private void tell(List<Tv> tvs, String chosen, Look look, String text) {

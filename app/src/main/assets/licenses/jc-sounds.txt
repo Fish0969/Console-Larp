@@ -3,4 +3,5 @@ https://opengameart.org/content/jc-sounds-ui-utility-pack-vol-1
 License: Creative Commons Attribution 4.0 (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
-Changes: two of the sounds were converted to Ogg Vorbis and their loudness was changed.
+All sounds of the menus are from this pack, except the four in freesound.txt.
+Changes: made mono, cut at both ends, their loudness changed, and converted to Ogg Vorbis.

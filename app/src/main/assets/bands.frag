@@ -5,13 +5,17 @@ precision mediump float;
 #endif
 uniform mediump vec2 uLayer;
 varying float vAcross;
-varying float vLight;
+varying float vSoft;
+varying vec3 vLight;
 
 void main() {
-    // One edge is sharp and bright, from there the light gets less and less
-    float away = 1.0 - vAcross;
-    float light = vLight * smoothstep(0.0, 0.03, vAcross) * away * away * (0.55 + 0.9 * exp(-vAcross * 16.0));
+    float away = 1.0 - vAcross, far = vAcross * vAcross;
+    // The bright side has two sharp edges, with a thin line where the ribbon is folded
+    float light = 0.80 + 0.28 * far + 0.32 * exp(-vAcross * 26.0);
+    // The blue side ends softly, and a veil gets less and less light
+    light = mix(light, 1.0 - far * far, min(1.0, vSoft));
+    light = mix(light, away * away, max(0.0, vSoft - 1.0));
     // A little noise hides the steps between the colours
     float noise = fract(sin(dot(mod(gl_FragCoord.xy, 64.0) + uLayer.x * 9999.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-    gl_FragColor = vec4(vec3(0.42, 0.78, 1.0) * light * uLayer.y + noise / 255.0 * step(0.001, light), 1.0);
+    gl_FragColor = vec4(vLight * light * uLayer.y + noise / 255.0 * step(0.001, vLight.b), 1.0);
 }

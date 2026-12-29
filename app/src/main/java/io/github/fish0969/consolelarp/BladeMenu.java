@@ -13,8 +13,10 @@ import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.provider.Settings;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,13 +24,14 @@ import java.util.function.Consumer;
 
 /**
  * Pages in one strong soft colour each, between tall curved blades of metal. Every blade has a tab with the name of
- * its page. The next page slides across the screen together with its blade.
+ * its page. The next page slides across the screen together with its blade. For the achievements the blades make room.
  */
-final class BladeMenu extends Menu {
+final class BladeMenu extends ScoreMenu {
 
     // Looks: change these freely
     private static final int METAL_LEFT = 0xFFA6A8A7, METAL_RIGHT = 0xFFC4C7C5, BLADE = 0xFFCBCECC, OWN_BLADE = 0xFFDFE1E0;
-    private static final int TAB = 0xFFAFB2B1, DARK = 0xFF323633, LETTERS = 0xE8120E0A, WHITE = 0xFFEFEDE8, BUTTON = 0xFF3FAF3A;
+    private static final int TAB = 0xFFAFB2B1, DARK = 0xFF323633, LETTERS = 0xE8120E0A, WHITE = 0xFFEFEDE8;
+    private static final int BUTTON = 0xFF3FAF3A, BACK_BUTTON = 0xFFC8372A;
     /** The colours of a page: at the top, in the middle, its cloudy light, at the bottom, and the upper and the lower band. */
     private static final int[][] COLOURS = new int[Apps.NAMES.length][];
     static {
@@ -56,6 +59,12 @@ final class BladeMenu extends Menu {
     private static final float[] BAR_LIGHT = {0.12f, 0.17f, 0.3f, 0.47f, 0.61f, 0.68f, 0.61f, 0.45f, 0.27f, 0.12f, 0};
     // The long button at the bottom of the first page, and the round one at its left
     private static final float PILL_X = 51, PILL_Y = 842, PILL_HIGH = 74, KNOB_X = 88, KNOB = 57, PILL_NAME_X = 166;
+    // The box with the news on the first page
+    private static final float NEWS_Y = 606, NEWS_END = 766;
+    private static final int NEWS = 0xF0484D4E;
+    // The page of the achievements: how wide it is, its list, and the box beside the list
+    private static final float GOALS_WIDE = 1424, GOALS_Y = 236, GOALS_LIST = 690;
+    private static final int GOALS_SEEN = 7;
     private static final float BAND = 98, LOWER_BAND = 918, HINT_Y = 1013;
 
     /** The order of the pages, by the kinds in Apps. */
@@ -69,11 +78,14 @@ final class BladeMenu extends Menu {
         final int kind;
         final String title, tab;
         final List<Apps.Item> items;
-        /** What kind of app something is, for the line under its name. */
-        final List<String> kinds = new ArrayList<>();
-        /** What the text at the right is about, and its lines. The first ones are the name. */
+        /** How many of them are rows. The first page also has the news and a long button, which are somewhere else, or -1. */
+        int rows, newsPlace = -1, buttonPlace = -1;
+        /** What the text at the right is about, and its lines. */
         Apps.Item shown;
-        final List<String> name = new ArrayList<>(), about = new ArrayList<>();
+        String[] name;
+        final List<String> about = new ArrayList<>();
+        /** A bar below the lines, from 0 to 1, or -1 for none. */
+        float bar;
         /** The line under a long list, like "3 of 12". */
         String place;
         /** How far the picture at the right has come, from 0 to 1. */
@@ -84,18 +96,26 @@ final class BladeMenu extends Menu {
             this.title = title;
             this.tab = title.toLowerCase(Locale.ENGLISH);
             this.items = items;
+            rows = items.size();
         }
     }
 
     private final List<Page> pages = new ArrayList<>();
     private final Map<String, Integer> pageIcons;
+    private List<Apps.Column> columns;
     /** What is in the box of the first page: names and numbers. */
     private final String[] boxNames = new String[3], boxNumbers = new String[3];
+    /** The achievement that the box beside the list is about, and how to earn it. */
+    private Goal told;
+    private String[] howTo;
+    private String goalPlace;
+    private int firstGoal;
+    private float goalScroll;
 
-    private final Typeface normal, semibold;
+    private final Typeface semibold;
     private final Rect strip = new Rect();
     private final Bitmap metal = drawMetal(), blade = drawBlade(null), rightBlade = mirrored(blade), wall = drawWall();
-    private final Bitmap bar = drawBar(), corner = drawCorner(), side = drawSide(), ball = drawBall();
+    private final Bitmap bar = drawBar(), corner = drawCorner(), side = drawSide(), ball = drawBall(BUTTON), redBall = drawBall(BACK_BUTTON);
     /** By kind: the blade of the open page, its background, and the colours of its bands. */
     private final Bitmap[] ownBlades = new Bitmap[COLOURS.length], clouds = new Bitmap[COLOURS.length];
     private final Shader[] upper = new Shader[COLOURS.length], lower = new Shader[COLOURS.length];
@@ -110,10 +130,8 @@ final class BladeMenu extends Menu {
 
     BladeMenu(Context context, Consumer<Apps.Item> open, Runnable moved) {
         super(context, open, moved);
-        normal = Typeface.createFromAsset(context.getAssets(), "selawik.ttf");
         semibold = Typeface.createFromAsset(context.getAssets(), "selawik-semibold.ttf");
         pageIcons = loadPageIcons();
-        loadIcon(R.drawable.line_user);
         text.setLetterSpacing(0.03f);
         // A bit stronger than the font, but not as strong as its next one
         text.setStyle(Paint.Style.FILL_AND_STROKE);
@@ -124,21 +142,38 @@ final class BladeMenu extends Menu {
 
     @Override
     void setColumns(List<Apps.Column> columns, String stayOn) {
+        this.columns = columns;
         List<List<Apps.Item>> kinds = Apps.byKind(columns);
-        // The apps before the settings pages
-        kinds.get(Apps.HOME).sort((a, b) -> Boolean.compare(a.about != null, b.about != null));
-        int[] counted = {Apps.VIDEO, Apps.GAMES, Apps.APPS};
-        for (int i = 0; i < counted.length; i++) {
-            boxNames[i] = getContext().getString(Apps.NAMES[counted[i]]);
-            boxNumbers[i] = String.valueOf(kinds.get(counted[i]).size());
-        }
+        List<Apps.Item> recent = recent(columns, facts), home = new ArrayList<>(), pagesOfHome = new ArrayList<>(kinds.get(Apps.HOME));
+        prepare(recent);
+        // The last settings page of the first kind is the long button, the others go to the settings
+        pagesOfHome.removeIf(item -> item.about == null);
+        Apps.Item button = pagesOfHome.isEmpty() ? null : pagesOfHome.remove(pagesOfHome.size() - 1);
+        kinds.get(Apps.SETTINGS).addAll(0, pagesOfHome);
+        home.add(card);
+        home.addAll(recent.subList(0, Math.min(recent.size(), news.isEmpty() ? 4 : 2)));
+        int rows = home.size();
+        if (!news.isEmpty()) home.add(news.get(spot));
+        if (button != null) home.add(button);
+        kinds.set(Apps.HOME, home);
+
+        boxNames[0] = getContext().getString(R.string.column_apps);
+        boxNames[1] = getContext().getString(R.string.points_name);
+        boxNames[2] = card.name;
+        boxNumbers[0] = String.valueOf(recent.size());
+        boxNumbers[1] = score;
+        boxNumbers[2] = String.valueOf(Facts.earned(facts.trophies).size());
         pages.clear();
         List<List<Apps.Item>> lines = new ArrayList<>();
         for (int kind : ORDER) {
             List<Apps.Item> items = kinds.get(kind);
             if (items.isEmpty()) continue;
             Page page = new Page(kind, getContext().getString(Apps.NAMES[kind]), items);
-            for (Apps.Item item : items) page.kinds.add(item.about != null ? item.about : kindOf(columns, item));
+            if (kind == Apps.HOME) {
+                page.rows = rows;
+                if (!news.isEmpty()) page.newsPlace = rows;
+                if (button != null) page.buttonPlace = items.size() - 1;
+            }
             pages.add(page);
             lines.add(items);
             if (clouds[kind] != null) continue;
@@ -150,17 +185,31 @@ final class BladeMenu extends Menu {
                     colours[5], blend(colours[5], colours[2], 0.18f)}, new float[]{0, 0.35f, 1}, Shader.TileMode.CLAMP);
         }
         madeFor = 0;
-        if (!lines.isEmpty()) setLines(lines, 0, stayOn);
+        setMenu(lines, 0, news.isEmpty() ? -1 : rows, stayOn);
     }
 
     @Override
     String lineName() {
-        return pages.get(line).title;
+        return inside ? card.name : pages.get(line).title;
     }
 
     @Override
     void go(int x, int y) {
-        move(x, y);
+        if (!inside) {
+            // Whoever is quick does not have to wait for the blades
+            opened = 0;
+            started = 1;
+        }
+        move(inside ? 0 : x, y);
+    }
+
+    /** While the achievements are open, their card is chosen on the first page. */
+    private int placeOf(int index) {
+        return inside ? 0 : place[index];
+    }
+
+    private float positionOf(int index) {
+        return inside ? 0 : placePosition[index];
     }
 
     // ---- Drawing ----
@@ -170,13 +219,15 @@ final class BladeMenu extends Menu {
         boolean moving = super.animate(seconds);
         for (int i = 0; i < pages.size(); i++) {
             Page page = pages.get(i);
-            first[page.kind] = Math.min(Motion.firstSeen(first[page.kind], place[i], rowsSeen(page)),
+            first[page.kind] = Math.min(Motion.firstSeen(first[page.kind], placeOf(i), rowsSeen(page)),
                     Math.max(0, page.items.size() - rowsSeen(page)));
             scroll[page.kind] = Motion.approach(scroll[page.kind], first[page.kind], seconds);
             page.seen = Motion.approach(page.seen, 1, seconds * 0.7f);
             moving |= scroll[page.kind] != first[page.kind] || page.seen != 1;
         }
-        return moving;
+        firstGoal = Motion.firstSeen(inside ? firstGoal : 0, inside ? place[0] : 0, GOALS_SEEN);
+        goalScroll = Motion.approach(goalScroll, firstGoal, seconds);
+        return moving || goalScroll != firstGoal;
     }
 
     @Override
@@ -185,6 +236,12 @@ final class BladeMenu extends Menu {
         drawInto(canvas, metal, 0, 0, width, 1080);
         if (pages.isEmpty()) return;
         if (width != madeFor) layOut(width);
+        // At the start the blades come in from both sides
+        float spread = Math.max(ease(opened), 1 - ease(started * 1.4f - 0.35f));
+        if (spread > 0) {
+            drawSpread(canvas, width, spread);
+            return;
+        }
 
         // Everything before this blade is at the left, everything after it at the right, and it is on its way
         int moving = (int) Math.ceil(linePosition);
@@ -204,13 +261,53 @@ final class BladeMenu extends Menu {
         fill(Color.WHITE);
         // Only the last page ends there. With other blades before it, its edge would look out behind them
         if (moving == pages.size() - 1) canvas.drawBitmap(wall, rightOf(pages.size()) - ART_X, -ART_Y, paint);
-        for (int i = pages.size() - 1; i > moving; i--) {
-            fill(Color.WHITE);
-            canvas.drawBitmap(rightBlade, rightOf(i) - RIGHT_ART_X, down(i) - ART_Y, paint);
-            drawTab(canvas, i, rightOf(i), 0);
-        }
+        for (int i = pages.size() - 1; i > moving; i--) drawRight(canvas, i);
         if (still) drawLeft(canvas, moving);
         else drawMoving(canvas, moving, x, there);
+    }
+
+    /** The blades move away to both sides, and the open page gets as wide as the screen. */
+    private void drawSpread(Canvas canvas, float width, float spread) {
+        float left = spread * (leftOf(line) + WIDE + CURVE + 40), right = spread * (width - rightOf(line + 1) + 90);
+        float from = leftOf(line) - left + WIDE / 2, to = rightOf(line + 1) + right + CURVE + 12, soft = ease(2 * spread);
+        canvas.save();
+        canvas.clipRect(from, 0, to, 1080);
+        // Softly from the usual page to an empty one, and from there to the achievements
+        if (soft < 1) {
+            drawEmpty(canvas, from, to, 1);
+            drawPage(canvas, line, leftOf(line));
+        }
+        drawEmpty(canvas, from, to, soft);
+        if (opened > 0.5f) {
+            drawGoals(canvas, width);
+            drawEmpty(canvas, from, to, 1 - ease(2 * opened - 1));
+        }
+        canvas.restore();
+
+        canvas.save();
+        canvas.translate(right, 0);
+        fill(Color.WHITE);
+        if (line == pages.size() - 1) canvas.drawBitmap(wall, rightOf(pages.size()) - ART_X, -ART_Y, paint);
+        for (int i = pages.size() - 1; i > line; i--) drawRight(canvas, i);
+        canvas.translate(-right - left, 0);
+        for (int i = 0; i <= line; i++) drawLeft(canvas, i);
+        canvas.restore();
+    }
+
+    /** A page with straight bands and nothing on it. */
+    private void drawEmpty(Canvas canvas, float left, float right, float alpha) {
+        if (alpha == 0) return;
+        int kind = pages.get(line).kind;
+        fill(fade(Color.WHITE, alpha));
+        drawInto(canvas, clouds[kind], left, 0, right, 1080);
+        paint.setShader(upper[kind]);
+        canvas.drawRect(left, 0, right, BAND, paint);
+        paint.setShader(lower[kind]);
+        canvas.drawRect(left, LOWER_BAND, right, 1080, paint);
+        paint.setShader(null);
+        fill(fade(Color.BLACK, 0.4f * alpha));
+        canvas.drawRect(left, BAND - 1, right, BAND + 1, paint);
+        canvas.drawRect(left, LOWER_BAND - 1, right, LOWER_BAND + 1, paint);
     }
 
     /** Where a blade is when its page was open or is open, and when it was not yet. */
@@ -251,6 +348,12 @@ final class BladeMenu extends Menu {
         path.quadTo(right + 18, y, right + 28, y + up * 46);
         path.lineTo(right + 45 - inside, edge);
         path.close();
+    }
+
+    private void drawRight(Canvas canvas, int index) {
+        fill(Color.WHITE);
+        canvas.drawBitmap(rightBlade, rightOf(index) - RIGHT_ART_X, down(index) - ART_Y, paint);
+        drawTab(canvas, index, rightOf(index), 0);
     }
 
     private void drawLeft(Canvas canvas, int index) {
@@ -318,11 +421,12 @@ final class BladeMenu extends Menu {
         text.setTypeface(normal);
         text.setTextAlign(Paint.Align.LEFT);
         drawWhite(canvas, page.title, TITLE_X, TITLE_Y, TITLE_SIZE);
-        drawHints(canvas, page);
+        if (page.kind != Apps.HOME) drawWhite(canvas, clock(), TITLE_X, HINT_Y, NAME_SIZE);
+        drawHint(canvas, pageWide - 53, R.string.select, "A", ball);
         float narrow = pageWide / PAGE_WIDE;
         if (page.kind == Apps.HOME) drawBox(canvas, BOX_X, BOX_RIGHT * narrow);
         float left = ABOUT_X * narrow, right = pageWide - 30;
-        if (page.shown != page.items.get(place[index])) describe(page, place[index], right - left);
+        if (page.shown != page.items.get(placeOf(index))) describe(page, placeOf(index), right - left);
         drawRows(canvas, page, index, ROW_RIGHT * narrow);
         drawAbout(canvas, page, left, right);
         canvas.restore();
@@ -330,57 +434,178 @@ final class BladeMenu extends Menu {
 
     private void drawWhite(Canvas canvas, String words, float x, float y, float size) {
         text.setTextSize(size);
+        text.setColor(0x80000000);
+        canvas.drawText(words, x + 2, y + 2.5f, text);
         text.setColor(WHITE);
-        text.setShadowLayer(3, 2, 2, 0xB0000000);
         canvas.drawText(words, x, y, text);
-        text.clearShadowLayer();
     }
 
-    /** What the middle button does, and the time where the first page does not show it in its box. */
-    private void drawHints(Canvas canvas, Page page) {
-        if (page.kind != Apps.HOME) drawWhite(canvas, clock(), TITLE_X, HINT_Y, NAME_SIZE);
-        float x = pageWide - 53;
+    /** What a button does. x is the middle of its ball. */
+    private void drawHint(Canvas canvas, float x, int words, String letter, Bitmap ball) {
         fill(Color.WHITE);
         drawInto(canvas, ball, x - 32, HINT_Y - 46, x + 32, HINT_Y + 18);
         text.setTextAlign(Paint.Align.RIGHT);
-        drawWhite(canvas, getContext().getString(R.string.select), x - 32, HINT_Y, NAME_SIZE);
+        drawWhite(canvas, getContext().getString(words), x - 32, HINT_Y, NAME_SIZE);
         text.setTextAlign(Paint.Align.CENTER);
         text.setTypeface(semibold);
         text.setTextSize(34);
         text.setColor(0xE0102A10);
-        canvas.drawText("A", x, HINT_Y - 2, text);
+        canvas.drawText(letter, x, HINT_Y - 2, text);
         text.setTypeface(normal);
         text.setTextAlign(Paint.Align.LEFT);
     }
 
-    /** Nobody in particular, the time, and how many apps there are. */
+    /** Nobody in particular, the time, and what was reached. */
     private void drawBox(Canvas canvas, float left, float right) {
-        fill(0x30FFFFFF);
-        canvas.drawRoundRect(left, BOX_Y, right, BOX_END, 14, 14, paint);
-        fill(0x38302010);
-        canvas.drawRoundRect(left, BOX_Y, right, BOX_Y + 54, 14, 14, paint);
-        stroke(0x8A201408, 3);
-        canvas.drawRoundRect(left, BOX_Y, right, BOX_END, 14, 14, paint);
-        stroke(0x40FFFFFF, 2);
-        canvas.drawRoundRect(left + 3, BOX_Y + 3, right - 3, BOX_END - 3, 11, 11, paint);
-
-        fill(0xFF6E7472);
-        canvas.drawRect(left + 25, BOX_Y + 80, left + 143, BOX_Y + 198, paint);
-        drawIcon(canvas, R.drawable.line_user, left + 84, BOX_Y + 143, 104, 0xFFE4E6E4);
-        stroke(0xA0201408, 3);
-        canvas.drawRect(left + 25, BOX_Y + 80, left + 143, BOX_Y + 198, paint);
-
+        drawFrame(canvas, left, BOX_Y, right, BOX_END);
         text.setColor(LETTERS);
         text.setTextSize(NAME_SIZE);
-        canvas.drawText(clock(), left + 21, BOX_Y + 42, text);
+        canvas.drawText(getContext().getString(R.string.player), left + 21, BOX_Y + 42, text);
+        // On a narrow screen there is no room for the picture
+        boolean narrow = right - left < 520;
+        if (!narrow) drawFramed(canvas, R.drawable.line_user, left + 25, BOX_Y + 80, 0xFFE4E6E4);
+        text.setColor(LETTERS);
         for (int i = 0; i < boxNames.length; i++) {
-            float y = BOX_Y + 96 + i * 50;
-            canvas.drawText(boxNames[i], left + 163, y, text);
-            text.setTextAlign(Paint.Align.RIGHT);
-            canvas.drawText(boxNumbers[i], right - 20, y, text);
-            text.setTextAlign(Paint.Align.LEFT);
+            canvas.drawText(boxNames[i], left + (narrow ? 21 : 163), BOX_Y + 96 + i * 50, text);
         }
+        text.setTextAlign(Paint.Align.RIGHT);
+        canvas.drawText(clock(), right - 20, BOX_Y + 42, text);
+        for (int i = 0; i < boxNumbers.length; i++) canvas.drawText(boxNumbers[i], right - 20, BOX_Y + 96 + i * 50, text);
+        text.setTextAlign(Paint.Align.LEFT);
     }
+
+    /** A box with round corners and a darker head. */
+    private void drawFrame(Canvas canvas, float left, float top, float right, float bottom) {
+        fill(0x30FFFFFF);
+        canvas.drawRoundRect(left, top, right, bottom, 14, 14, paint);
+        fill(0x38302010);
+        canvas.drawRoundRect(left, top, right, top + 54, 14, 14, paint);
+        stroke(0x8A201408, 3);
+        canvas.drawRoundRect(left, top, right, bottom, 14, 14, paint);
+        stroke(0x40FFFFFF, 2);
+        canvas.drawRoundRect(left + 3, top + 3, right - 3, bottom - 3, 11, 11, paint);
+    }
+
+    /** An icon on a small grey picture. */
+    private void drawFramed(Canvas canvas, int icon, float left, float top, int colour) {
+        fill(0xFF6E7472);
+        canvas.drawRect(left, top, left + 118, top + 118, paint);
+        drawIcon(canvas, icon, left + 59, top + 63, 104, colour);
+        stroke(0xA0201408, 3);
+        canvas.drawRect(left, top, left + 118, top + 118, paint);
+    }
+
+    private void drawBar(Canvas canvas, float left, float y, float right, float part) {
+        fill(0x50201408);
+        canvas.drawRoundRect(left, y, right, y + 18, 9, 9, paint);
+        fill(0xD8FFFFFF);
+        canvas.drawRoundRect(left, y, mix(left + 18, right, part), y + 18, 9, 9, paint);
+    }
+
+    // ---- The news and the achievements ----
+
+    /** A dark box, in which the news come up from below, one after the other. */
+    private void drawNews(Canvas canvas, float left, float right, float chosen) {
+        fill(NEWS);
+        canvas.drawRoundRect(left, NEWS_Y, right, NEWS_END, 14, 14, paint);
+        canvas.save();
+        canvas.clipRect(left + 3, NEWS_Y + 3, right - 3, NEWS_END - 3);
+        // Waves of light from the left edge
+        for (int i = 0; i < 5; i++) {
+            stroke(fade(Color.WHITE, 0.22f - 0.04f * i), 7);
+            canvas.drawCircle(left - 20, (NEWS_Y + NEWS_END) / 2, 40 + 22 * i, paint);
+        }
+        if (chosen > 0) drawLight(canvas, (left + right) / 2, NEWS_END, right - left, 260, fade(Color.WHITE, 0.45f * chosen));
+        float turn = ease(spotTurn), high = NEWS_END - NEWS_Y;
+        if (turn < 1 && spotBefore < news.size()) drawNewsLine(canvas, spotBefore, left, right, -turn * high);
+        drawNewsLine(canvas, spot, left, right, (1 - turn) * high);
+        canvas.restore();
+        stroke(blend(0xFF201408, Color.WHITE, chosen), 3 + chosen);
+        canvas.drawRoundRect(left, NEWS_Y, right, NEWS_END, 14, 14, paint);
+    }
+
+    private void drawNewsLine(Canvas canvas, int index, float left, float right, float down) {
+        Bitmap picture = news.get(index).picture.bitmap;
+        float middle = (NEWS_Y + NEWS_END) / 2 + down, wide = Math.min(190, (right - left) * 0.32f);
+        float high = Math.min(110, wide * picture.getHeight() / picture.getWidth()), x = left + 26;
+        wide = high * picture.getWidth() / picture.getHeight();
+        fill(Color.WHITE);
+        drawInto(canvas, picture, x, middle - high / 2, x + wide, middle + high / 2);
+        x += wide + 22;
+        text.setTextSize(36);
+        drawWhite(canvas, shorten(news.get(index).name, right - x - 18), x, middle - 8, 36);
+        text.setTextSize(29);
+        text.setColor(0xFFC9CECB);
+        canvas.drawText(shorten(newsLines.get(index), right - x - 18), x, middle + 36, text);
+    }
+
+    private void drawGoals(Canvas canvas, float width) {
+        int chosen = inside ? place[0] : 0;
+        Goal goal = goals.get(chosen);
+        float wide = Math.min(GOALS_WIDE, width - 160), list = ROW_X + GOALS_LIST * wide / GOALS_WIDE;
+        float left = list + 36, right = ROW_X + wide;
+        canvas.save();
+        canvas.translate((width - wide) / 2 - ROW_X, 0);
+        text.setTypeface(normal);
+        text.setTextAlign(Paint.Align.LEFT);
+        drawWhite(canvas, card.name, TITLE_X, TITLE_Y, TITLE_SIZE);
+        drawWhite(canvas, level, TITLE_X, GOALS_Y - 46, NAME_SIZE);
+        drawWhite(canvas, clock(), TITLE_X, HINT_Y, NAME_SIZE);
+        drawHint(canvas, right - 32, R.string.back, "B", redBall);
+        text.setTextAlign(Paint.Align.RIGHT);
+        drawWhite(canvas, score, right - 60, GOALS_Y - 46, NAME_SIZE);
+        drawIcon(canvas, R.drawable.line_trophy, right - 26, GOALS_Y - 60, 44, WHITE);
+
+        float barY = GOALS_Y + ((inside ? placePosition[0] : 0) - goalScroll) * ROW, end = GOALS_Y + GOALS_SEEN * ROW;
+        text.setTextSize(NAME_SIZE);
+        canvas.save();
+        canvas.clipRect(0, GOALS_Y - 2, list + 20, end + 12);
+        fill(Color.WHITE);
+        drawInto(canvas, bar, ROW_X, barY, list, barY + ROW + 12);
+        for (int i = (int) goalScroll; i < Math.min(goals.size(), goalScroll + GOALS_SEEN); i++) {
+            Goal one = goals.get(i);
+            float y = GOALS_Y + (i - goalScroll) * ROW;
+            if (i > goalScroll) drawLine(canvas, list, y);
+            drawIcon(canvas, R.drawable.line_trophy, (ROW_X + NAME_X) / 2 - 2.5f, y + ROW / 2 + 2.5f, 52, one.earned ? 0x90000000 : 0);
+            drawIcon(canvas, R.drawable.line_trophy, (ROW_X + NAME_X) / 2 - 4, y + ROW / 2, 52, one.earned ? 0xF0F6F2EE : 0x60201408);
+            text.setColor(fade(LETTERS, one.earned || i == chosen ? 1 : 0.6f));
+            text.setTextAlign(Paint.Align.LEFT);
+            canvas.drawText(one.item.name, NAME_X, y + ROW / 2 + 14, text);
+            text.setTextAlign(Paint.Align.RIGHT);
+            canvas.drawText(one.points, list - 24, y + ROW / 2 + 14, text);
+        }
+        canvas.restore();
+        drawLine(canvas, list, GOALS_Y);
+        drawLine(canvas, list, end);
+        drawSide(canvas, list, barY + ROW, ROWS_END - barY - ROW, 1);
+        drawSide(canvas, list, barY, barY - GOALS_Y + 24, -1);
+        text.setTextAlign(Paint.Align.LEFT);
+
+        drawFrame(canvas, left, GOALS_Y, right, ROWS_END - 17);
+        fill(0x38302010);
+        canvas.drawRect(left + 2, GOALS_Y + 290, right - 2, GOALS_Y + 344, paint);
+        text.setColor(LETTERS);
+        text.setTextSize(NAME_SIZE);
+        canvas.drawText(goal.item.name, left + 21, GOALS_Y + 41, text);
+        canvas.drawText(getContext().getString(R.string.how_to_earn), left + 21, GOALS_Y + 331, text);
+        drawFramed(canvas, R.drawable.line_trophy, left + 25, GOALS_Y + 90, goal.earned ? 0xFFF6F2EE : 0xFF4E5452);
+        text.setTextSize(ABOUT_SIZE);
+        if (goal != told) {
+            told = goal;
+            goalPlace = getContext().getString(R.string.place_of, chosen + 1, goals.size());
+            howTo = wrap(goal.item.about, right - left - 42, 3);
+        }
+        text.setColor(LETTERS);
+        canvas.drawText(goalPlace, list - 170, end + 52, text);
+        canvas.drawText(goal.points, left + 168, GOALS_Y + 128, text);
+        drawIcon(canvas, R.drawable.line_trophy, left + 168 + text.measureText(goal.points) + 32, GOALS_Y + 115, 40, LETTERS);
+        canvas.drawText(shorten(goal.state, right - left - 188), left + 168, GOALS_Y + 180, text);
+        if (!goal.earned) drawBar(canvas, left + 168, GOALS_Y + 200, right - 24, goal.progress);
+        for (int i = 0; i < howTo.length; i++) canvas.drawText(howTo[i], left + 21, GOALS_Y + 396 + i * ABOUT_LINE, text);
+        canvas.restore();
+    }
+
+    // ---- The rows of a page ----
 
     private static float rowsY(Page page) {
         return page.kind == Apps.HOME ? HOME_ROWS_Y : ROWS_Y;
@@ -389,20 +614,21 @@ final class BladeMenu extends Menu {
     /** How many rows fit on the page. A longer list needs room for the line with the numbers. */
     private static int rowsSeen(Page page) {
         int fit = (int) ((ROWS_END - rowsY(page)) / ROW);
-        return page.items.size() > fit ? fit - 1 : fit;
+        return page.rows > fit ? fit - 1 : fit;
     }
 
     private void drawRows(Canvas canvas, Page page, int index, float right) {
-        float top = rowsY(page), away = scroll[page.kind], barY = top + (placePosition[index] - away) * ROW;
-        int seen = rowsSeen(page), count = page.items.size();
-        float pill = page.kind == Apps.HOME ? close(--count, placePosition[index]) : 0;
-        if (page.kind == Apps.HOME) drawPill(canvas, page.items.get(count), pill);
-        if (count == 0) return;
+        float top = rowsY(page), away = scroll[page.kind], barY = top + (positionOf(index) - away) * ROW;
+        int seen = rowsSeen(page), count = page.rows;
+        if (page.newsPlace >= 0) drawNews(canvas, BOX_X, right + 7, close(page.newsPlace, positionOf(index)));
+        if (page.buttonPlace >= 0) {
+            drawPill(canvas, page.items.get(page.buttonPlace), close(page.buttonPlace, positionOf(index)));
+        }
         float end = top + Math.min(seen, count) * ROW;
 
         canvas.save();
         canvas.clipRect(0, top - 2, right + 20, end + 12);
-        fill(fade(Color.WHITE, 1 - pill));
+        fill(fade(Color.WHITE, Math.min(1, count - positionOf(index)))); // none when something below the rows is chosen
         drawInto(canvas, bar, ROW_X, barY, right, barY + ROW + 12);
         for (int i = (int) away; i < Math.min(count, away + seen); i++) {
             float y = top + (i - away) * ROW;
@@ -476,9 +702,14 @@ final class BladeMenu extends Menu {
         canvas.drawText(shorten(item.name, right - NAME_X - 12), NAME_X, middle + 14, text);
     }
 
+    /** The flat icon of a settings page, the store and the achievements, or null for apps, which have a picture. */
+    private Integer iconOf(Apps.Item item) {
+        return item == card ? Integer.valueOf(R.drawable.line_trophy) : pageIcons.get(item.id);
+    }
+
     /** The small picture before a name. x and y are its middle. */
     private void drawSmall(Canvas canvas, Apps.Item item, float x, float y) {
-        Integer icon = pageIcons.get(item.id);
+        Integer icon = iconOf(item);
         if (icon != null) {
             drawIcon(canvas, icon, x + 1.5f, y + 2.5f, 52, 0x90000000);
             drawIcon(canvas, icon, x, y, 52, 0xF0F6F2EE);
@@ -495,18 +726,50 @@ final class BladeMenu extends Menu {
         // Only when something else is chosen the picture comes softly
         if (page.shown != null) page.seen = 0;
         page.shown = page.items.get(chosen);
-        page.place = getContext().getString(R.string.place_of, chosen + 1, page.items.size());
+        page.place = getContext().getString(R.string.place_of, chosen + 1, page.rows);
         text.setTextSize(NAME_SIZE);
-        wrap(page.shown.name, wide, 4, page.name);
+        page.name = wrap(page.shown.name, wide, 3);
         text.setTextSize(ABOUT_SIZE);
-        wrap(page.kinds.get(chosen), wide, 5, page.about);
+        page.about.clear();
+        page.bar = -1;
+        if (page.shown.about == null) {
+            if (chosen == page.newsPlace) page.about.add(newsLines.get(spot));
+            describeApp(page.about, page.shown);
+        } else {
+            describePage(page, wide);
+        }
+        page.about.replaceAll(words -> shorten(words, wide));
+    }
+
+    /** Only what is known about it. */
+    private void describeApp(List<String> about, Apps.Item item) {
+        Facts.App app = facts.app(item.id);
+        about.add(kindOf(columns, item));
+        about.add(factOf(item));
+        if (app.opened > 0) about.add(say(R.string.times_opened, String.valueOf(app.opened)));
+        if (!app.version.isEmpty()) about.add(say(R.string.version, app.version));
+        if (app.size > 0) about.add(say(R.string.size, Facts.size(app.size)));
+    }
+
+    /** What it is for, and below that how it is now. */
+    private void describePage(Page page, float wide) {
+        Apps.Item item = page.shown;
+        if (item == card) {
+            page.bar = toNextLevel;
+            Collections.addAll(page.about, earned, getContext().getString(R.string.points, Integer.parseInt(score)), level);
+            return;
+        }
+        Collections.addAll(page.about, wrap(item.about, wide, 5));
+        String fact = factOf(item);
+        if (!fact.equals(item.about)) page.about.add(fact);
+        if (item.id.equals(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) && facts.space > 0) page.bar = 1 - facts.free / (float) facts.space;
     }
 
     /** The right side: the picture of what is chosen, its name, and a sentence about it. */
     private void drawAbout(Canvas canvas, Page page, float left, float right) {
         Apps.Item item = page.shown;
         float middle = (left + right) / 2, down = PICTURE_Y + PICTURE_HIGH / 2;
-        Integer icon = pageIcons.get(item.id);
+        Integer icon = iconOf(item);
         if (icon != null) {
             drawIcon(canvas, icon, middle + 3, down + 5, 190, fade(Color.BLACK, 0.4f * page.seen));
             drawIcon(canvas, icon, middle, down, 190, fade(0xFFF6F3F0, page.seen));
@@ -529,23 +792,60 @@ final class BladeMenu extends Menu {
         float y = 408;
         text.setTextSize(NAME_SIZE);
         text.setColor(LETTERS);
-        for (int i = 0; i < page.name.size(); i++, y += ABOUT_LINE) canvas.drawText(page.name.get(i), left, y, text);
+        for (String line : page.name) {
+            canvas.drawText(line, left, y, text);
+            y += ABOUT_LINE;
+        }
         text.setTextSize(ABOUT_SIZE);
         y += 8;
-        for (int i = 0; i < page.about.size(); i++, y += ABOUT_LINE) canvas.drawText(page.about.get(i), left + 2, y, text);
+        // On the first page the long button is below
+        float end = page.kind == Apps.HOME ? 780 : 900;
+        for (int i = 0; i < page.about.size() && y < end; i++, y += ABOUT_LINE) canvas.drawText(page.about.get(i), left + 2, y, text);
+        if (page.bar >= 0 && y < end) drawBar(canvas, left, y - 20, right, page.bar);
+        if (item.about != null || y > end + 12) return;
+        List<Facts.Trophy> trophies = facts.app(item.id).trophies;
+        for (int i = 0; i < trophies.size(); i++) {
+            drawIcon(canvas, R.drawable.line_trophy, left + 24 + i * 58, y - 14, 44, trophies.get(i).earned > 0 ? 0xF0F6F2EE : 0x40201408);
+        }
     }
 
-    /** Cuts a sentence into lines, with the font and the size that text has now. */
-    private void wrap(String words, float wide, int most, List<String> lines) {
-        lines.clear();
-        while (lines.size() < most - 1 && text.measureText(words) > wide) {
-            int end = words.lastIndexOf(' ');
-            while (end > 0 && text.measureText(words.substring(0, end)) > wide) end = words.lastIndexOf(' ', end - 1);
-            if (end <= 0) break;
-            lines.add(words.substring(0, end));
-            words = words.substring(end + 1);
+    // ---- Coming and going ----
+
+    @Override
+    float startTime() {
+        return 1.3f;
+    }
+
+    /** Only a bright light, which goes out while the blades come in. */
+    @Override
+    void drawStart(Canvas canvas, float width, float left) {
+        fill(fade(0xFFFFFCF4, ease(left * 1.8f - 0.8f)));
+        canvas.drawRect(0, 0, width, 1080, paint);
+        float size = ease(left * 1.2f);
+        drawLight(canvas, width / 2, 540, width * 1.8f * size, 1900 * size, fade(0xFFFFFCF4, size));
+    }
+
+    /** The blades close in the middle like two doors, and it gets dark behind them. */
+    @Override
+    void drawGone(Canvas canvas, float width, float gone) {
+        float way = ease(gone * 1.25f), left = way * (width / 2 + CURVE), right = width - left;
+        if (gone < 1) {
+            fill(Color.WHITE);
+            canvas.save();
+            canvas.clipRect(0, 0, left - 2 * STEP, 1080);
+            drawInto(canvas, metal, 0, 0, width, 1080);
+            canvas.restore();
+            canvas.save();
+            canvas.clipRect(right + 2 * STEP, 0, width, 1080);
+            drawInto(canvas, metal, 0, 0, width, 1080);
+            canvas.restore();
+            for (int i = 2; i >= 0; i--) {
+                canvas.drawBitmap(blade, left - WIDE - (2 - i) * STEP - ART_X, -ART_Y, paint);
+                canvas.drawBitmap(rightBlade, right + i * STEP - RIGHT_ART_X, -ART_Y, paint);
+            }
         }
-        lines.add(shorten(words, wide));
+        fill(fade(Color.BLACK, ease(gone * 2.5f - 1.5f)));
+        canvas.drawRect(0, 0, width, 1080, paint);
     }
 
     // ---- Pictures, made once because they are the same in every frame ----
@@ -832,13 +1132,13 @@ final class BladeMenu extends Menu {
     }
 
     /** A glass ball for the button. */
-    private static Bitmap drawBall() {
+    private static Bitmap drawBall(int colour) {
         Bitmap bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG);
         brush.setShader(new RadialGradient(33, 34, 30, new int[]{0x90000000, 0x90000000, 0}, new float[]{0, 0.8f, 1}, Shader.TileMode.CLAMP));
         canvas.drawCircle(33, 34, 30, brush);
-        brush.setShader(new RadialGradient(32, 40, 28, new int[]{blend(BUTTON, Color.WHITE, 0.35f), BUTTON, blend(BUTTON, Color.BLACK, 0.45f)},
+        brush.setShader(new RadialGradient(32, 40, 28, new int[]{blend(colour, Color.WHITE, 0.35f), colour, blend(colour, Color.BLACK, 0.45f)},
                 new float[]{0, 0.55f, 1}, Shader.TileMode.CLAMP));
         canvas.drawCircle(32, 32, 25, brush);
         brush.setShader(new LinearGradient(0, 8, 0, 30, 0xB0FFFFFF, 0x10FFFFFF, Shader.TileMode.CLAMP));

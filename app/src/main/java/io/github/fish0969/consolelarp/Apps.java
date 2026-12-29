@@ -132,7 +132,9 @@ final class Apps {
             Intent start = new Intent(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(new ComponentName(info.activityInfo.packageName, info.activityInfo.name));
-            Item item = new Item(info.activityInfo.packageName, info.loadLabel(pm).toString(), null, start,
+            String id = info.activityInfo.packageName;
+            // Every console has a store, but none of them has this one
+            Item item = new Item(id, id.equals(STORE) ? context.getString(R.string.store) : info.loadLabel(pm).toString(), null, start,
                     new Picture(pictureOf(info, pm)));
             columns.get(kindOf(info.activityInfo.applicationInfo)).items.add(item);
         }

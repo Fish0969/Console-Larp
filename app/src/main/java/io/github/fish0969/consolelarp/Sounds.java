@@ -22,7 +22,8 @@ final class Sounds {
             {R.raw.cube_move, R.raw.cube_open, R.raw.cube_back}, {R.raw.row_move, R.raw.row_open, R.raw.row_back},
             {R.raw.cover_move, R.raw.cover_open, R.raw.cover_back}, {R.raw.orb_move, R.raw.orb_open, R.raw.orb_back},
             {R.raw.grid_move, R.raw.grid_open, R.raw.grid_back}, {R.raw.shelf_move, R.raw.shelf_open, R.raw.shelf_back},
-            {R.raw.poster_move, R.raw.poster_open, R.raw.poster_back}};
+            {R.raw.poster_move, R.raw.poster_open, R.raw.poster_back}, {R.raw.glass_move, R.raw.glass_open, R.raw.glass_back},
+            {R.raw.flat_move, R.raw.flat_open, R.raw.flat_back}, {R.raw.water_move, R.raw.water_open, R.raw.water_back}};
     private static final String[] NAMES = {"move", "open", "back"};
     // Loudness from 0 to 1: change these freely
     private static final float[] VOLUMES = {0.35f, 0.5f, 0.4f};

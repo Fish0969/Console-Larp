@@ -24,6 +24,15 @@ shelf_back     navigation_backward-selection and ui_lock
 poster_move    ui_tap-variant-03 and ui_unlock
 poster_open    notification_decorative-02 and ui_tap-variant-01
 poster_back    navigation_backward-selection-minimal
+glass_move     navigation_hover-tap and ui_tap-variant-02
+glass_open     notification_decorative-01 and navigation_forward-selection
+glass_back     navigation_backward-selection and ui_lock
+flat_move      ui_tap-variant-04 and ui_lock
+flat_open      state-change_confirm-up and ui_unlock
+flat_back      state-change_confirm-down and ui_lock
+water_move     ui_tap-variant-02 and navigation_hover-tap
+water_open     notification_simple-01 and ui_tap-variant-02
+water_back     navigation_backward-selection and ui_tap-variant-02
 
 Changes: made mono, cut at both ends, some made faster or slower, where two are named mixed into one, their loudness changed,
 and converted to Ogg Vorbis.

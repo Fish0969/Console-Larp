@@ -376,7 +376,8 @@ abstract class ScoreMenu extends Menu {
         toldWide = Math.max(wide, text.measureText(toldLine)) + PILL_HIGH + 70;
     }
 
-    private static Bitmap drawGlow() {
+    /** A soft round light, only its shape. */
+    static Bitmap drawGlow() {
         int[] colours = new int[9];
         for (int i = 0; i < colours.length; i++) colours[i] = fade(Color.BLACK, 1 - ease(i / 8f));
         Bitmap bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);

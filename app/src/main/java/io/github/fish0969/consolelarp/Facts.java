@@ -18,7 +18,7 @@ final class Facts {
     /** The trophies of the whole TV: a name for saving, the grade, and how much of it is needed. Texts are in Tv. */
     static final Object[][] RULES = {
             {"hello", BRONZE, 1}, {"explorer", BRONZE, 5}, {"early", BRONZE, 1}, {"night", BRONZE, 1}, {"habit", BRONZE, 7},
-            {"globe", SILVER, 15}, {"collector", SILVER, 25}, {"styles", SILVER, 13}, {"busy", SILVER, 100},
+            {"globe", SILVER, 15}, {"collector", SILVER, 25}, {"styles", SILVER, 16}, {"busy", SILVER, 100},
             {"friend", GOLD, 100}, {"unstoppable", GOLD, 1000}, {"master", PLATINUM, 11}};
     /** Every app has these five: how often it has to be opened, and the grade. */
     static final int[] STEPS = {1, 5, 20, 50, 100}, STEP_GRADES = {BRONZE, BRONZE, SILVER, GOLD, PLATINUM};

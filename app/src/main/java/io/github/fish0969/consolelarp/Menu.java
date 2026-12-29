@@ -12,7 +12,9 @@ import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
@@ -25,6 +27,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 import java.util.function.Consumer;
@@ -517,6 +520,32 @@ abstract class Menu extends View {
         return clock;
     }
 
+    /** How something in the settings is now, or null when only its page knows it. */
+    final String valueOf(String page) {
+        switch (page) {
+            case Settings.ACTION_DATE_SETTINGS:
+                return DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "yMd"), new Date()) + "  " + clock();
+            case Settings.ACTION_LOCALE_SETTINGS: return Locale.getDefault().getDisplayLanguage(Locale.ENGLISH);
+            case Settings.ACTION_DISPLAY_SETTINGS: return shapeOf(getWidth(), getHeight());
+            case Settings.ACTION_WIFI_SETTINGS:
+                return getContext().getString(!facts.online ? R.string.offline : facts.cable ? R.string.cable : R.string.wifi_short);
+            case Settings.ACTION_INTERNAL_STORAGE_SETTINGS:
+                return facts.space == 0 ? null : getContext().getString(R.string.free, Facts.size(facts.free));
+            case Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS:
+                int many = facts.apps.size();
+                return many == 1 ? getContext().getString(R.string.item_one) : getContext().getString(R.string.items, many);
+            case Settings.ACTION_DEVICE_INFO_SETTINGS:
+                return Build.VERSION.RELEASE == null ? null : getContext().getString(R.string.version) + " " + Build.VERSION.RELEASE;
+            default: return null;
+        }
+    }
+
+    /** The shape of the screen, like 16:9 or 4:3. */
+    private static String shapeOf(int width, int height) {
+        int wide = Math.round(9f * width / Math.max(1, height));
+        return wide % 3 == 0 ? wide / 3 + ":3" : wide + ":9";
+    }
+
     /** While an app is moved to another place in its row: how many places the others still are away from theirs. */
     final float shift(int row, int index) {
         if (row != line || options.carried == 0 || index == place[row]) return 0;
@@ -700,5 +729,10 @@ abstract class Menu extends View {
 
     static int fade(int colour, float alpha) {
         return colour & 0xFFFFFF | (int) (255 * alpha) << 24;
+    }
+
+    static int blend(int from, int to, float amount) {
+        return Color.rgb((int) mix(Color.red(from), Color.red(to), amount), (int) mix(Color.green(from), Color.green(to), amount),
+                (int) mix(Color.blue(from), Color.blue(to), amount));
     }
 }

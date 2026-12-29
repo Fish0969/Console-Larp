@@ -848,11 +848,6 @@ final class BladeMenu extends ScoreMenu {
 
     // ---- Pictures, made once because they are the same in every frame ----
 
-    private static int blend(int from, int to, float amount) {
-        return Color.rgb((int) mix(Color.red(from), Color.red(to), amount), (int) mix(Color.green(from), Color.green(to), amount),
-                (int) mix(Color.blue(from), Color.blue(to), amount));
-    }
-
     /** How far the curve moves a line of a drawing, which is highest in its middle. */
     private static float bow(float artY) {
         float away = (artY - ART_Y - CURVE_Y) / CURVE_Y;

@@ -72,10 +72,12 @@ public final class ConsoleLarp {
                     ps3(8, "Deep blue", 0x2F5FD0), ps3(9, "Violet", 0xA94FB8), ps3(10, "Orange", 0xE87A33), ps3(11, "Brown", 0x86603F),
                     ps3(12, "Red", 0xD9463F), menu("PS2 interface", "", 6, 0), menu("PS1 interface", "", 5, 0))),
             new Category("Xbox", List.of(menu("Xbox Series X interface", "", 11, 0), menu("Xbox Series S interface", "", 11, 1),
+                    new Version("Xbox One interface", "2013", 14, 0, "Blue", 0x1970FE), new Version("Xbox One interface", "2013", 14, 1, "Green", 0x16A016),
                     menu("Xbox 360 interface", "2011", 2, 0), menu("Xbox 360 interface", "2008", 3, 0),
                     menu("Xbox 360 interface", "2005", 4, 0), menu("Xbox interface", "2001", 9, 0))),
             new Category("Nintendo", List.of(menu("Switch interface", "black", 1, 1), menu("Switch interface", "white", 1, 0),
-                    menu("Wii interface", "", 10, 0))),
+                    menu("Wii interface", "", 10, 0), menu("GameCube interface", "", 13, 0))),
+            new Category("Sega", List.of(menu("Dreamcast interface", "", 15, 0))),
             new Category("Steam Deck", List.of(menu("Steam Deck interface", "", 12, 0))));
     private static final Color BACK = new Color(0x17181A), BOX = new Color(0x26282B), LIGHT_BOX = new Color(0x3A3D41);
     private static final Color TEXT = new Color(0xE8EAE8), GREY = new Color(0x9A9DA0), FRAME = new Color(0xF0F2F0);
@@ -331,7 +333,7 @@ public final class ConsoleLarp {
         tvs.add(tvRow, BorderLayout.CENTER);
         tvs.add(other, BorderLayout.EAST);
 
-        JPanel categories = clear(new JPanel(new GridLayout(0, 1, 0, 4)));
+        JPanel categories = clear(new JPanel(new GridLayout(0, 1, 0, 2)));
         for (Category category : CATEGORIES) {
             Page page = new Page(category.versions);
             Tab tab = new Tab(category.name, page);
@@ -607,7 +609,8 @@ public final class ConsoleLarp {
             this.page = page;
             setHorizontalAlignment(SwingConstants.LEFT);
             setFont(normal.deriveFont(18f));
-            setBorder(BorderFactory.createEmptyBorder(10, 16, 10, 60));
+            // Five of these have to fit above the switches in the smallest window
+            setBorder(BorderFactory.createEmptyBorder(7, 16, 7, 60));
         }
 
         void show(boolean usable, String key) {
@@ -750,6 +753,9 @@ public final class ConsoleLarp {
             }
             float line = edge + high + 24, end = edge + 2;
             canvas.setFont(normal.deriveFont(Math.max(14, Math.min(18, wide / 18))));
+            // Smaller letters rather than a name without its end
+            float needed = canvas.getFontMetrics().stringWidth(getText() + " " + version.note) + 4;
+            if (needed > wide) canvas.setFont(canvas.getFont().deriveFont(canvas.getFont().getSize2D() * wide / needed));
             for (String words : new String[]{getText(), version.note}) {
                 canvas.setColor(words.equals(version.note) ? GREY : TEXT);
                 canvas.drawString(words, end, line);

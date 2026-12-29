@@ -24,7 +24,7 @@ import java.util.concurrent.Executors;
 public final class HomeActivity extends Activity implements InputManager.InputDeviceListener {
 
     /** The styles that showStyle knows, and how many colours each has. The program on the computer has the same list. */
-    private static final int[] COLOURS = {Sky.COUNT, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1};
+    private static final int[] COLOURS = {Sky.COUNT, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 2, 1};
     /** The one with the row of big tiles, a wide ribbon of light flows behind it. */
     private static final int ROW = 7;
     /** The one with the shelves, green or white folds move behind it. */
@@ -117,6 +117,9 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
             case 10: menu = new GridMenu(this, this::open, sounds::move); break;
             case SHELF: menu = new ShelfMenu(this, this::open, sounds::move, colour); break;
             case 12: menu = new PosterMenu(this, this::open, sounds::move); break;
+            case 13: menu = new GlassMenu(this, this::open, sounds::move); break;
+            case 14: menu = new FlatMenu(this, this::open, sounds::move, colour); break;
+            case 15: menu = new WaterMenu(this, this::open, sounds::move); break;
             default: menu = new CrossMenu(this, this::open, sounds::move, colour);
         }
         // Only four styles have something from the graphics chip behind them. Hidden, it does no work

@@ -71,7 +71,8 @@ final class Tv {
                     app.size = new File(info.applicationInfo.sourceDir).length();
                     app.installed = info.firstInstallTime;
                     app.updated = info.lastUpdateTime;
-                    if (info.versionName != null) app.version = info.versionName;
+                    // Some apps add a long build number: "2023.08.46243 (567560229.567560229-000800)"
+                    if (info.versionName != null) app.version = info.versionName.trim().split(" ")[0];
                 } catch (PackageManager.NameNotFoundException e) {
                     continue; // Removed a moment ago
                 }

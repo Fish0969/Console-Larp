@@ -1,11 +1,20 @@
+import com.sun.net.httpserver.HttpServer;
+
 import java.io.File;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 /** Tests how the program for the computer understands ADB and the TV. Run it with: bash tests/run.sh */
 public final class ConsoleLarpTest {
     private static final String OURS = "io.github.fish0969.consolelarp", GOOGLE = "com.google.android.apps.tv.launcherx";
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
         String devices = """
                 * daemon started successfully
                 List of devices attached
@@ -57,7 +66,72 @@ public final class ConsoleLarpTest {
         List<String> keys = ConsoleLarp.CATEGORIES.stream().flatMap(category -> category.versions().stream()).map(ConsoleLarp.Version::key).toList();
         check(keys.stream().distinct().count() == keys.size(), "two buttons for the same version");
         for (String key : keys) check(new File("pc/pictures/" + key.replace(' ', '-') + ".jpg").isFile(), "the picture of " + key);
+
+        testSteam();
+        testDownload();
+        for (int height = -100; height <= 100; height += 10) {
+            float[] place = ConsoleLarp.cover(1000, 800, 1920, 1080, height);
+            check(place[0] < 0.01f && place[1] < 0.01f && place[0] + place[2] > 1919.9f && place[1] + place[3] > 1079.9f, "a wallpaper without a gap at " + height);
+        }
+        check(ConsoleLarp.ending("C:\\a.b\\Film.MP4").equals("mp4") && ConsoleLarp.ending("photo.jpeg").equals("jpg")
+                && ConsoleLarp.ending("scene.pkg").isEmpty() && ConsoleLarp.ending("mp4.exe").isEmpty(), "which files a TV can show");
         System.out.println("Computer: OK");
+    }
+
+    /** Wallpapers that Steam downloaded, in a made-up folder. */
+    private static void testSteam() throws IOException {
+        Path steam = Files.createTempDirectory("console-larp-test"), all = steam.resolve("steamapps/workshop/content/431960");
+        String[][] wallpapers = {{"1", "video", "small.mp4", "big ő.mp4"}, {"2", "scene", "scene.pkg"}, {"3", "Video", "preview.jpg"}};
+        for (String[] each : wallpapers) {
+            Files.createDirectories(all.resolve(each[0]));
+            Files.writeString(all.resolve(each[0]).resolve("project.json"),
+                    "{\"general\":{\"properties\":{\"schemecolor\":{\"type\":\"color\",\"value\":\"0 0 0\"}}},\"type\" : \"" + each[1] + "\"}");
+            for (int i = 2; i < each.length; i++) Files.write(all.resolve(each[0]).resolve(each[i]), new byte[i * 10]);
+        }
+        List<File> steams = List.of(new File("not there"), steam.toFile());
+        check(ConsoleLarp.fromSteam(steams, "1").getName().equals("big ő.mp4"), "the film of a wallpaper");
+        check(problem(() -> ConsoleLarp.fromSteam(steams, "2")).contains("\"scene\""), "a scene cannot be shown");
+        check(problem(() -> ConsoleLarp.fromSteam(steams, "3")).contains("no film"), "a wallpaper without a film");
+        check(problem(() -> ConsoleLarp.fromSteam(steams, "4")).contains("Subscribe"), "one that is not downloaded");
+        try (Stream<Path> files = Files.walk(steam)) {
+            files.sorted(Comparator.reverseOrder()).forEach(file -> file.toFile().delete());
+        }
+    }
+
+    /** Links, with a small website that is only on this computer. */
+    private static void testDownload() throws IOException {
+        HttpServer website = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        website.createContext("/", call -> {
+            String path = call.getRequestURI().getPath();
+            call.getResponseHeaders().set("Content-Type", path.equals("/watch") ? "text/html; charset=utf-8" : path.equals("/film") ? "video/mp4" : "application/octet-stream");
+            byte[] film = "a film".getBytes();
+            call.sendResponseHeaders(path.equals("/gone.mp4") ? 404 : 200, film.length);
+            call.getResponseBody().write(film);
+            call.close();
+        });
+        website.start();
+        String address = "http://127.0.0.1:" + website.getAddress().getPort();
+        File film = ConsoleLarp.download(address + "/film");
+        check(film.getName().endsWith(".mp4") && film.length() == 6, "a film without an ending");
+        check(ConsoleLarp.download(address + "/one.webm").getName().endsWith(".webm"), "the ending says what it is");
+        check(problem(() -> ConsoleLarp.download(address + "/watch")).contains("a page"), "a page is not a film");
+        check(problem(() -> ConsoleLarp.download(address + "/gone.mp4")).contains("404"), "a film that is gone");
+        check(problem(() -> ConsoleLarp.download("https://a b")).contains("not written"), "no real link");
+        website.stop(0);
+        check(problem(() -> ConsoleLarp.download(address + "/film")).contains("does not answer"), "a website that is off");
+    }
+
+    private interface Work {
+        void run() throws IOException;
+    }
+
+    private static String problem(Work work) {
+        try {
+            work.run();
+        } catch (IOException e) {
+            return e.getMessage();
+        }
+        return "";
     }
 
     private static ConsoleLarp.Look look(String home, String added, String screen, String off) {

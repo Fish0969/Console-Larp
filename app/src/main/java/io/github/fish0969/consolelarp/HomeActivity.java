@@ -36,6 +36,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
     private Sounds sounds;
     private FrameLayout screen;
     private Wave wave;
+    private Backdrop backdrop;
     private Menu menu;
     private List<Apps.Column> columns;
     private Facts facts;
@@ -46,8 +47,13 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
         super.onCreate(state);
         sounds = new Sounds(this);
         wave = new Wave(this);
+        backdrop = new Backdrop(this, loader, (wish, news) -> {
+            tellComputer("wallpaper-seen", wish.line + " " + news);
+            if (news.equals("failed")) showWave(true);
+        });
         screen = new FrameLayout(this);
         screen.addView(wave);
+        screen.addView(backdrop);
         setContentView(screen);
         // Only a new start may bring a style. When Android restores us, the same old intent comes again
         if (state != null || !takeStyle(getIntent())) setStyle(getPreferences(MODE_PRIVATE).getInt("style", 0), -1);
@@ -60,6 +66,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
         super.onNewIntent(intent);
         int before = style * 100 + colour;
         if (takeStyle(intent) && style * 100 + colour != before) showStyle();
+        else showBehind(); // Maybe there is another wallpaper
     }
 
     /** @return false when there is no style in it that we know */
@@ -83,16 +90,33 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
         saved.edit().putInt("style", style).putInt("colour" + style, colour).apply();
         sounds.setStyle(style);
         Tv.tried(this, style);
-        String line = style + " " + colour + "\n";
+        tellComputer("style", style + " " + colour);
+    }
+
+    /** Writes a line into a file that the computer can read. */
+    private void tellComputer(String name, String line) {
         loader.execute(() -> {
             File folder = getExternalFilesDir(null);
             if (folder == null) return;
-            try (FileWriter file = new FileWriter(new File(folder, "style"))) {
-                file.write(line);
+            try (FileWriter file = new FileWriter(new File(folder, name))) {
+                file.write(line + "\n");
             } catch (IOException e) {
-                Log.w("ConsoleLarp", "The computer cannot see the style", e);
+                Log.w("ConsoleLarp", "The computer cannot see the " + name, e);
             }
         });
+    }
+
+    /** What is behind the menu: the wallpaper of the user, something from the graphics chip, or nothing. */
+    private void showBehind() {
+        // Only these three are open enough for a wallpaper, in the others the background is a part of the menu
+        boolean open = style == 0 || style == ROW || style == SHELF;
+        showWave(!backdrop.show(open ? Backdrop.Wish.read(getExternalFilesDir(null)) : null, style == SHELF && colour == 1));
+    }
+
+    /** Only four styles have something from the graphics chip behind them. Hidden, it does no work. */
+    private void showWave(boolean show) {
+        wave.setLook(style == ROW ? Sky.ON_BANDS : style == ORB ? Sky.ON_ORB : style == SHELF ? Sky.ON_FOLDS : Sky.ON_SILK, style == 0 || style == SHELF ? colour : 0);
+        wave.setVisibility(show && (style == 0 || style == ROW || style == ORB || style == SHELF) ? View.VISIBLE : View.GONE);
     }
 
     /** Puts the menu of the chosen style on the screen, with the same thing chosen as before. */
@@ -122,9 +146,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
             case 15: menu = new WaterMenu(this, this::open, sounds::move); break;
             default: menu = new CrossMenu(this, this::open, sounds::move, colour);
         }
-        // Only four styles have something from the graphics chip behind them. Hidden, it does no work
-        wave.setLook(style == ROW ? Sky.ON_BANDS : style == ORB ? Sky.ON_ORB : style == SHELF ? Sky.ON_FOLDS : Sky.ON_SILK, style == 0 || style == SHELF ? colour : 0);
-        wave.setVisibility(style == 0 || style == ROW || style == ORB || style == SHELF ? View.VISIBLE : View.GONE);
+        showBehind();
         screen.addView(menu);
         menu.requestFocus();
         // Its size already now, because it decides which apps are seen

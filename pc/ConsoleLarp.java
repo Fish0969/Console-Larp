@@ -6,10 +6,12 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.FileDialog;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontFormatException;
 import java.awt.FontMetrics;
+import java.awt.Frame;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
@@ -22,12 +24,27 @@ import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -37,15 +54,19 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.prefs.Preferences;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JSlider;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.plaf.basic.BasicSliderUI;
 
 /** The program for the computer: finds the TVs, changes the style of the menu, switches it off, and removes ads. */
 public final class ConsoleLarp {
@@ -99,6 +120,11 @@ public final class ConsoleLarp {
 
     private static Version menu(String title, String note, int style, int colour) {
         return new Version(title, note, style, colour, "", 0);
+    }
+
+    /** The menus that are open enough for a wallpaper, HomeActivity knows them too. Those of the PS3 look the same with it. */
+    private static boolean takesWallpaper(Version version) {
+        return version.style == 7 || version.style == 11 || version.style == 0 && version.colour == 0;
     }
 
     private static Version ps3(int colour, String name, int dot) {
@@ -167,7 +193,10 @@ public final class ConsoleLarp {
         tvs.add(new Tv(address, name, "found"));
     }
 
-    private static final String STYLE_FILE = "/sdcard/Android/data/" + APP + "/files/style";
+    /** The folder of our app on the TV that a computer can use too. */
+    private static final String FILES = "/sdcard/Android/data/" + APP + "/files/", STYLE_FILE = FILES + "style";
+    /** Our wish: which film or picture, how dark, and how high. The app answers in the other file, see Backdrop. */
+    private static final String WALLPAPER_FILE = FILES + "wallpaper", SEEN_FILE = FILES + "wallpaper-seen";
     /** The home screen that was there before ours. It is written down on the TV, so every computer can bring it back. */
     private static final String BEFORE_FILE = "/data/local/tmp/console-larp-before";
     /** The ads that we switched off, so nothing else is switched on again. */
@@ -178,6 +207,7 @@ public final class ConsoleLarp {
     /** Everything we want to know about a TV in one go, one line for each. */
     private static final String QUESTIONS = "echo boot=$(getprop sys.boot_completed)"
             + "; echo style=$(cat " + STYLE_FILE + " 2>/dev/null)"
+            + "; echo wallpaper=$(cat " + WALLPAPER_FILE + " 2>/dev/null)"
             + "; echo before=$(cat " + BEFORE_FILE + " 2>/dev/null)"
             + "; echo ads=$(cat " + ADS_FILE + " 2>/dev/null)"
             + "; echo blocker=$(settings get secure " + BLOCKER + ")"
@@ -219,6 +249,10 @@ public final class ConsoleLarp {
         /** The key of the version it shows. */
         String style() {
             return get("style");
+        }
+
+        boolean hasWallpaper() {
+            return !get("wallpaper").isEmpty();
         }
 
         /** An app from before there were versions writes only one number. */
@@ -288,14 +322,138 @@ public final class ConsoleLarp {
         }
     }
 
+    // ---- Finding a wallpaper. What goes wrong here is told to the user, so the texts of the exceptions are for them ----
+
+    /** What a TV can show, and what a website calls it. */
+    private static final Map<String, String> KINDS = Map.of("video/mp4", "mp4", "video/x-m4v", "m4v", "video/webm", "webm",
+            "video/x-matroska", "mkv", "image/jpeg", "jpg", "image/png", "png");
+    private static final long MOST_BYTES = 500L << 20;
+
+    /** @return the ending of a film or picture that a TV can show, or an empty text */
+    static String ending(String name) {
+        String ending = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT).replace("jpeg", "jpg");
+        return KINDS.containsValue(ending) ? ending : "";
+    }
+
+    static boolean isPicture(File file) {
+        return ending(file.getName()).matches("jpg|png");
+    }
+
+    /** @param wish a link to the Steam Workshop, the address of a film or picture, or a file on this computer */
+    private static File find(String wish) throws IOException {
+        Matcher workshop = Pattern.compile("steamcommunity\\.com/.*[?&]id=(\\d+)").matcher(wish);
+        if (workshop.find()) return fromSteam(steamFolders(), workshop.group(1));
+        if (wish.matches("(?i)https?://.*")) return download(wish);
+        File file = new File(wish.replace("\"", "")); // Windows copies a path with these around it
+        if (!file.isFile()) throw new IOException("This is not a link, and there is no such file.");
+        if (ending(wish.replace("\"", "")).isEmpty()) throw new IOException("Only films (mp4, webm, mkv) and pictures (jpg, png) work.");
+        return file;
+    }
+
+    /** The film of a wallpaper that Steam already downloaded. Nobody has to log in here for that. */
+    static File fromSteam(List<File> steams, String id) throws IOException {
+        for (File steam : steams) {
+            File folder = new File(steam, "steamapps/workshop/content/431960/" + id), about = new File(folder, "project.json");
+            if (!about.isFile()) continue;
+            Matcher kind = Pattern.compile("\"type\"\\s*:\\s*\"(scene|web|application)\"", Pattern.CASE_INSENSITIVE)
+                    .matcher(new String(Files.readAllBytes(about.toPath()), StandardCharsets.UTF_8));
+            if (kind.find()) {
+                throw new IOException("This one is of the type \"" + kind.group(1).toLowerCase(Locale.ROOT)
+                        + "\", only Wallpaper Engine itself can show it. Choose one of the type \"Video\".");
+            }
+            File[] films = folder.listFiles(file -> !ending(file.getName()).isEmpty() && !isPicture(file));
+            if (films == null || films.length == 0) throw new IOException("There is no film in this wallpaper.");
+            return Collections.max(List.of(films), Comparator.comparingLong(File::length));
+        }
+        throw new IOException("This wallpaper is not on this computer. Subscribe to it in Steam, wait for the download, and try again.");
+    }
+
+    /** All folders in which Steam keeps games and wallpapers. */
+    private static List<File> steamFolders() {
+        String home = System.getProperty("user.home");
+        List<String> places = new ArrayList<>(List.of("C:/Program Files (x86)/Steam", home + "/.local/share/Steam"));
+        if (File.separatorChar == '\\') {
+            Matcher place = Pattern.compile("REG_SZ\\s+(.+)").matcher(run(5, "reg", "query", "HKCU\\Software\\Valve\\Steam", "/v", "SteamPath"));
+            if (place.find()) places.add(place.group(1).strip());
+        }
+        List<File> folders = new ArrayList<>();
+        for (String place : places) {
+            folders.add(new File(place));
+            try {
+                Matcher path = Pattern.compile("\"path\"\\s+\"([^\"]+)\"").matcher(Files.readString(Path.of(place, "steamapps", "libraryfolders.vdf")));
+                while (path.find()) folders.add(new File(path.group(1).replace("\\\\", "\\")));
+            } catch (IOException e) {
+                // Steam is not there
+            }
+        }
+        return folders;
+    }
+
+    static File download(String link) throws IOException {
+        try {
+            HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(15)).build();
+            HttpResponse<InputStream> answer = client.send(HttpRequest.newBuilder(URI.create(link)).build(), HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream from = answer.body()) {
+                if (answer.statusCode() != 200) throw new IOException("This link does not work, the website answers " + answer.statusCode() + ".");
+                String kind = answer.headers().firstValue("content-type").orElse("").replaceAll(";.*", "").strip().toLowerCase(Locale.ROOT);
+                String ending = kind.startsWith("text/") ? "" : KINDS.getOrDefault(kind, ending(answer.uri().getPath()));
+                if (ending.isEmpty()) {
+                    throw new IOException("This link opens a page and not a film. It has to be the address of the film itself, often it ends with .mp4.");
+                }
+                File file = new File(System.getProperty("java.io.tmpdir"), "console-larp-wallpaper." + ending);
+                try (OutputStream to = new FileOutputStream(file)) {
+                    byte[] part = new byte[1 << 16];
+                    long all = 0;
+                    for (int count; (count = from.read(part)) > 0; all += count) {
+                        if (all > MOST_BYTES) throw new IOException("This film is too big, a TV has no room for more than 500 MB.");
+                        to.write(part, 0, count);
+                    }
+                }
+                return file;
+            }
+        } catch (IllegalArgumentException e) {
+            throw new IOException("This link is not written correctly.");
+        } catch (ConnectException | HttpTimeoutException e) {
+            throw new IOException("The website does not answer. Is the link right, and is this computer online?");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("The download was stopped.");
+        }
+    }
+
+    /** One picture out of a film, made with what the system already has. Null when that is not possible. */
+    private static BufferedImage frameOf(File file) throws IOException {
+        if (isPicture(file)) return ImageIO.read(file);
+        Path folder = Files.createTempDirectory("console-larp");
+        String system = System.getProperty("os.name"), from = file.getAbsolutePath(), to = folder.resolve("frame.png").toString();
+        if (system.startsWith("Windows")) run(20, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "frame.ps1", from, to);
+        else if (system.startsWith("Mac")) run(20, "qlmanage", "-t", "-s", "1280", "-o", folder.toString(), from);
+        else run(20, "ffmpeg", "-nostdin", "-i", from, "-frames:v", "1", "-vf", "scale=1280:-2", to);
+        BufferedImage frame = null;
+        for (File picture : folder.toFile().listFiles()) {
+            frame = ImageIO.read(picture);
+            picture.delete();
+        }
+        folder.toFile().delete();
+        return frame;
+    }
+
+    /** Where a wallpaper lies: left, top, width and height. The same as in Motion of the app, there is more about it. */
+    static float[] cover(float pictureWide, float pictureHigh, float wide, float high, int height) {
+        float move = height / 100f;
+        float size = Math.max(wide / pictureWide, high / pictureHigh) * (1 + 0.4f * Math.abs(move));
+        float w = pictureWide * size, h = pictureHigh * size;
+        return new float[]{(wide - w) / 2, (high - h) * (1 - move) / 2, w, h};
+    }
+
     // ---- The window ----
 
-    /** Shows either the content or the help. */
+    /** Shows the content, the wallpaper or the help. */
     final JPanel pages = new JPanel(new CardLayout());
     final JPanel content = new JPanel(new BorderLayout(28, 0));
     private final Font normal = font("selawik.ttf"), thin = font("selawik-light.ttf");
     private final JPanel tvRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-    private final JTextField address = new AddressField();
+    private final JTextField address = new Field("Address of a TV", 11);
     /** One page for each category, only the chosen one is seen. */
     private final JPanel shelf = clear(new JPanel(new CardLayout()));
     private final List<Tab> tabs = new ArrayList<>();
@@ -315,9 +473,13 @@ public final class ConsoleLarp {
         }
     };
     private final Flat install = new Flat("Install Console Larp");
+    private final Wallpaper wallpaper;
 
     ConsoleLarp() {
-        Flat help = new Flat("Help"), connect = new Flat("Connect");
+        Flat help = new Flat("Help"), connect = new Flat("Connect"), own = new Flat("Wallpaper");
+        wallpaper = new Wallpaper();
+        own.setToolTipText("Your own film or picture behind the menu");
+        own.addActionListener(e -> wallpaper.open());
         help.setToolTipText("How to connect a TV");
         help.addActionListener(e -> turnTo("help"));
         connect.addActionListener(e -> connect(address.getText()));
@@ -370,6 +532,7 @@ public final class ConsoleLarp {
         JPanel buttons = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
         buttons.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, -10));
         buttons.add(install);
+        buttons.add(own);
         buttons.add(help);
         JPanel line = clear(new JPanel(new BorderLayout(16, 0)));
         line.setBorder(BorderFactory.createEmptyBorder(0, Tile.EDGE, 0, Tile.EDGE));
@@ -386,6 +549,7 @@ public final class ConsoleLarp {
         content.add(side, BorderLayout.WEST);
         content.add(main, BorderLayout.CENTER);
         pages.add(content, "main");
+        pages.add(wallpaper, "wallpaper");
         pages.add(help(), "help");
         show(List.of(), null, null, false, "Looking for TVs...");
     }
@@ -486,6 +650,7 @@ public final class ConsoleLarp {
         }
         install.setVisible(ready && !usable);
         message.setText(text);
+        wallpaper.show(usable, ready && look.hasWallpaper(), text, text.equals(notice));
         content.repaint();
     }
 
@@ -881,15 +1046,261 @@ public final class ConsoleLarp {
         }
     }
 
-    private final class AddressField extends JTextField {
-        AddressField() {
-            super(11);
+    /** The page for an own wallpaper: finds it, shows how it will look, and puts it on the TV. */
+    private final class Wallpaper extends JPanel {
+        private final Field link = new Field("Link of a wallpaper or a film", 24);
+        private final Stage stage = new Stage();
+        private final Slide dark = new Slide("How dark the wallpaper gets", 0, 90, settings.getInt("dark", 40));
+        private final Slide height = new Slide("Which part of the wallpaper is seen", -100, 100, settings.getInt("height", 0));
+        private final Flat send = new Flat("Show on the TV"), remove = new Flat("Remove");
+        private final JLabel line = label(" ", normal.deriveFont(16f), GREY), darkName = label("", normal.deriveFont(16f), TEXT);
+        private final List<Flat> menus = new ArrayList<>();
+        /** What is chosen here, and the menu that is shown in front of it. */
+        private File file;
+        private Version menu;
+        private boolean busy;
+        /** What went wrong with the last link. */
+        private String note = "";
+
+        Wallpaper() {
+            super(new BorderLayout(0, 18));
+            setBackground(BACK);
+            setBorder(BorderFactory.createEmptyBorder(24, 32, 20, 32));
+
+            Flat use = new Flat("Use"), choose = new Flat("Choose a file"), back = new Flat("Back");
+            link.addActionListener(e -> load(link.getText()));
+            use.addActionListener(e -> load(link.getText()));
+            choose.addActionListener(e -> choose());
+            back.addActionListener(e -> turnTo("main"));
+            JPanel buttons = clear(new JPanel(new GridLayout(1, 0, 10, 0)));
+            buttons.add(use);
+            buttons.add(choose);
+            JPanel from = clear(new JPanel(new BorderLayout(10, 0)));
+            from.add(link, BorderLayout.CENTER);
+            from.add(buttons, BorderLayout.EAST);
+            JPanel top = clear(new JPanel(new BorderLayout(0, 14)));
+            top.add(label("Your own wallpaper", thin.deriveFont(34f), TEXT), BorderLayout.NORTH);
+            top.add(from, BorderLayout.CENTER);
+
+            JPanel choices = clear(new JPanel(new GridLayout(0, 2, 8, 8)));
+            for (Category category : CATEGORIES) {
+                for (Version version : category.versions) {
+                    if (!takesWallpaper(version)) continue;
+                    Flat choice = new Flat(version.title.replace(" interface", "").replace("Xbox ", ""));
+                    choice.setBorder(BorderFactory.createEmptyBorder(9, 4, 9, 4));
+                    choice.addActionListener(e -> open(version));
+                    choice.putClientProperty("version", version);
+                    menus.add(choice);
+                    choices.add(choice);
+                }
+            }
+            JPanel sliders = clear(new JPanel(new GridLayout(0, 1, 0, 2)));
+            sliders.add(darkName);
+            sliders.add(dark);
+            sliders.add(label("Up and down", normal.deriveFont(16f), TEXT));
+            sliders.add(height);
+            for (Slide slide : new Slide[]{dark, height}) slide.addChangeListener(e -> turn(slide));
+            send.addActionListener(e -> {
+                File film = file;
+                Version behind = menu;
+                click(() -> showWallpaper(film, behind, dark.getValue(), height.getValue()));
+            });
+            remove.addActionListener(e -> click(ConsoleLarp.this::removeWallpaper));
+            JPanel last = clear(new JPanel(new GridLayout(0, 1, 0, 8)));
+            last.add(send);
+            last.add(remove);
+            JPanel right = clear(new JPanel(new BorderLayout(0, 12)));
+            right.setPreferredSize(new Dimension(236, 0));
+            right.add(choices, BorderLayout.NORTH);
+            JPanel middle = clear(new JPanel(new BorderLayout()));
+            middle.add(sliders, BorderLayout.NORTH);
+            right.add(middle, BorderLayout.CENTER);
+            right.add(last, BorderLayout.SOUTH);
+
+            JPanel center = clear(new JPanel(new BorderLayout(24, 0)));
+            center.add(stage, BorderLayout.CENTER);
+            center.add(right, BorderLayout.EAST);
+            JPanel bottom = clear(new JPanel(new BorderLayout(16, 0)));
+            bottom.add(line, BorderLayout.CENTER);
+            bottom.add(back, BorderLayout.EAST);
+            add(top, BorderLayout.NORTH);
+            add(center, BorderLayout.CENTER);
+            add(bottom, BorderLayout.SOUTH);
+            open((Version) menus.get(0).getClientProperty("version"));
+        }
+
+        /** The one from the last time is there again. */
+        void open() {
+            turnTo("wallpaper");
+            String last = settings.get("wallpaper", "");
+            if (file == null && !busy && new File(last).isFile()) load(last);
+        }
+
+        private void open(Version version) {
+            menu = version;
+            stage.menu = picture("pictures/front-" + version.style + "-" + version.colour + ".png");
+            for (Flat choice : menus) choice.chosen = choice.getClientProperty("version") == version;
+            darkName.setText(isWhite() ? "Brighter" : "Darker");
+            repaint();
+        }
+
+        /** The white menu has dark words, so a wallpaper gets brighter behind it. */
+        private boolean isWhite() {
+            return menu.style == 11 && menu.colour == 1;
+        }
+
+        private void choose() {
+            FileDialog dialog = new FileDialog((Frame) SwingUtilities.getWindowAncestor(this), "Choose a film or a picture");
+            dialog.setFile("*.mp4;*.m4v;*.webm;*.mkv;*.jpg;*.jpeg;*.png"); // Only Windows understands this, load() looks again
+            dialog.setVisible(true);
+            if (dialog.getFile() != null) load(new File(dialog.getDirectory(), dialog.getFile()).getPath());
+        }
+
+        /** Not on the thread of the window, because a download takes its time. */
+        void load(String wish) {
+            if (wish.isBlank() || busy) return;
+            busy = true;
+            line.setText("Getting it...");
+            Thread thread = new Thread(() -> {
+                try {
+                    File found = find(wish.strip());
+                    BufferedImage frame = frameOf(found);
+                    if (frame == null && isPicture(found)) throw new IOException("This picture cannot be opened.");
+                    SwingUtilities.invokeLater(() -> use(found, frame));
+                } catch (IOException e) {
+                    SwingUtilities.invokeLater(() -> stop(e.getMessage()));
+                }
+            }, "Wallpaper");
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        private void use(File found, BufferedImage frame) {
+            file = found;
+            stage.frame = frame;
+            settings.put("wallpaper", found.getPath());
+            stop(frame != null ? "" : "This computer cannot show a preview of this film, but the TV may play it.");
+            stage.repaint();
+        }
+
+        private void stop(String text) {
+            busy = false;
+            note = text;
+            line.setText(text.isEmpty() ? " " : text);
+            send.setEnabled(power.isEnabled() && file != null);
+        }
+
+        /** While a slider moves only the preview changes, the TV when it is let go. */
+        private void turn(Slide slide) {
+            stage.repaint();
+            if (slide.getValueIsAdjusting()) return;
+            settings.putInt("dark", dark.getValue());
+            settings.putInt("height", height.getValue());
+            if (send.isEnabled()) tuneLater(file, dark.getValue(), height.getValue());
+        }
+
+        /**
+         * @param usable whether the TV has our app and is ready
+         * @param onTv   whether it has a wallpaper
+         * @param text   what the first page says, and @param urgent whether something just went wrong
+         */
+        void show(boolean usable, boolean onTv, String text, boolean urgent) {
+            send.setEnabled(usable && file != null);
+            remove.setEnabled(usable && onTv);
+            if (busy) return;
+            if (urgent) line.setText(text);
+            else if (!note.isEmpty()) line.setText(note);
+            else if (file == null) line.setText("Paste a link of a Wallpaper Engine wallpaper (type Video) or of an mp4, or choose a file.");
+            else line.setText(usable ? " " : "On the first page: " + text);
+        }
+
+        /** The menu in front of the wallpaper, drawn the same way as on the TV. */
+        private final class Stage extends JPanel {
+            private BufferedImage frame, menu;
+
+            Stage() {
+                clear(this);
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                int wide = Math.min(getWidth(), getHeight() * 16 / 9), high = wide * 9 / 16;
+                if (high < 1) return;
+                double scale = ((Graphics2D) g).getTransform().getScaleX();
+                BufferedImage all = new BufferedImage((int) Math.ceil(wide * scale), (int) Math.ceil(high * scale), BufferedImage.TYPE_INT_RGB);
+                Graphics2D canvas = smooth(all.createGraphics());
+                boolean white = isWhite();
+                canvas.setColor(white ? new Color(0xC9CDD1) : LIGHT_BOX);
+                canvas.fillRect(0, 0, all.getWidth(), all.getHeight());
+                if (frame != null) {
+                    float[] place = cover(frame.getWidth(), frame.getHeight(), all.getWidth(), all.getHeight(), height.getValue());
+                    canvas.drawImage(frame, Math.round(place[0]), Math.round(place[1]), (int) Math.ceil(place[2]), (int) Math.ceil(place[3]), null);
+                    int light = white ? 255 : 0;
+                    canvas.setColor(new Color(light, light, light, dark.getValue() * 255 / 100));
+                    canvas.fillRect(0, 0, all.getWidth(), all.getHeight());
+                }
+                canvas.drawImage(menu, 0, 0, all.getWidth(), all.getHeight(), null);
+                canvas.dispose();
+                canvas = smooth(g);
+                canvas.setPaint(new TexturePaint(all, new Rectangle2D.Float(0, 0, wide, high)));
+                canvas.fill(round(0, 0, wide, high, 12));
+                canvas.dispose();
+            }
+        }
+    }
+
+    /** A slider in the looks of this window. */
+    private static final class Slide extends JSlider {
+        Slide(String name, int least, int most, int value) {
+            super(least, most, Math.max(least, Math.min(most, value)));
+            getAccessibleContext().setAccessibleName(name);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setUI(new BasicSliderUI(this) {
+                @Override
+                public void paintTrack(Graphics g) {
+                    Graphics2D canvas = smooth(g);
+                    double y = trackRect.getCenterY() - 2.5, middle = thumbRect.getCenterX(), start = xPositionForValue(Math.max(0, getMinimum()));
+                    canvas.setColor(LIGHT_BOX);
+                    canvas.fill(round(trackRect.x, y, trackRect.width, 5, 5));
+                    canvas.setColor(GREEN);
+                    canvas.fill(round(Math.min(start, middle), y, Math.abs(middle - start), 5, 5));
+                    canvas.dispose();
+                }
+
+                @Override
+                public void paintThumb(Graphics g) {
+                    Graphics2D canvas = smooth(g);
+                    canvas.setColor(isFocusOwner() ? Color.WHITE : TEXT);
+                    canvas.fill(round(thumbRect.x, thumbRect.getCenterY() - 9, 18, 18, 18));
+                    canvas.dispose();
+                }
+
+                @Override
+                public void paintFocus(Graphics g) {
+                }
+
+                @Override
+                protected Dimension getThumbSize() {
+                    return new Dimension(18, 22);
+                }
+            });
+        }
+    }
+
+    /** A line to write into, with a grey hint while it is empty. */
+    private final class Field extends JTextField {
+        private final String hint;
+
+        Field(String hint, int letters) {
+            super(letters);
+            this.hint = hint;
             setFont(normal.deriveFont(16f));
             setOpaque(false);
             setForeground(TEXT);
             setCaretColor(TEXT);
             setBorder(BorderFactory.createEmptyBorder(11, 14, 11, 14));
-            getAccessibleContext().setAccessibleName("Address of the TV");
+            getAccessibleContext().setAccessibleName(hint);
         }
 
         @Override
@@ -900,7 +1311,7 @@ public final class ConsoleLarp {
             if (getText().isEmpty()) {
                 canvas.setFont(getFont());
                 canvas.setColor(GREY);
-                canvas.drawString("Address of a TV", 14, getBaseline(getWidth(), getHeight()));
+                canvas.drawString(hint, 14, getBaseline(getWidth(), getHeight()));
             }
             canvas.dispose();
             super.paintComponent(g);
@@ -927,7 +1338,7 @@ public final class ConsoleLarp {
      *
      * @param wish the key of the version that extra asks for, or an empty text for the last one
      */
-    private void openMenu(String extra, String wish) {
+    private boolean openMenu(String extra, String wish) {
         shell("am start -n " + APP + "/.HomeActivity " + extra);
         // The app writes down what it shows. A slow TV may need some seconds for that
         Look tv = ask();
@@ -939,18 +1350,82 @@ public final class ConsoleLarp {
         // Without a menu that works, the home screen of the TV has to stay
         if (!tv.onScreen()) {
             notice("The TV did not open Console Larp. Look at it, maybe it asks something.");
-            return;
+            return false;
         }
         old = tv.shows(wish) ? null : used;
-        if (old != null || tv.isHome() || tv.hasOwnHome()) return;
+        if (old != null || tv.isHome() || tv.hasOwnHome()) return old == null;
 
         String before = tv.get("home");
         if (before.matches("[\\w.]+/[\\w.$]+") && !tv.homeless()) shell("echo '" + before + "' > " + BEFORE_FILE);
         shell("cmd package set-home-activity " + APP + "/.HomeActivity");
-        if (ask().isHome()) return;
+        if (ask().isHome()) return true;
         for (String launcher : tv.only(LAUNCHERS, false)) {
             if (before.startsWith(launcher + "/")) shell("pm disable-user --user 0 " + launcher);
         }
+        return true;
+    }
+
+    /** Copies a film or picture to the TV, only when it is not there yet, and shows it behind a menu. */
+    private void showWallpaper(File file, Version menu, int dark, int height) {
+        if (!isOnTv(file)) {
+            SwingUtilities.invokeLater(() -> say("Copying " + Math.max(1, file.length() >> 20) + " MB to the TV. This can take a minute..."));
+            // Under another name first, so a broken copy never replaces the old one
+            String copy = FILES + "new-wallpaper", answer = adb(900, "-s", used, "push", file.getPath(), copy);
+            if (!shell("stat -c %s " + copy).equals(String.valueOf(file.length()))) {
+                shell("rm -f " + copy);
+                String[] lines = answer.split("\\R");
+                notice("It could not be copied to the TV. " + (answer.contains("No space") ? "There is no room left on it." : lines[lines.length - 1]));
+                return;
+            }
+            shell("rm -f " + WALLPAPER_FILE + ".*; mv " + copy + " " + nameOnTv(file));
+        }
+        String wish = write(file, dark, height), seen = "";
+        // Every version of the PS3 menu takes it, so that one keeps the colour it had
+        boolean anyColour = menu.style == 0;
+        if (!openMenu("--ei style " + menu.style + (anyColour ? "" : " --ei colour " + menu.colour), anyColour ? "" : menu.key())) return;
+        for (int i = 0; i < 60 && !seen.matches("ok|failed"); i++) {
+            pause(250);
+            String answer = shell("cat " + SEEN_FILE + " 2>/dev/null");
+            seen = answer.startsWith(wish + " ") ? answer.substring(wish.length() + 1) : "";
+            if (seen.isEmpty() && i > 20) break;
+        }
+        if (seen.equals("ok")) return;
+        if (seen.isEmpty()) {
+            old = used; // It opened the menu, but does not know what a wallpaper is
+            return;
+        }
+        removeWallpaper();
+        notice("The TV cannot play this one. An mp4 with 1920 x 1080 works best.");
+    }
+
+    private static String nameOnTv(File file) {
+        return WALLPAPER_FILE + "." + ending(file.getName());
+    }
+
+    private boolean isOnTv(File file) {
+        return shell("stat -c %s " + nameOnTv(file)).equals(String.valueOf(file.length()));
+    }
+
+    /** Tells the app what to show. It looks at this when it is started again. */
+    private String write(File file, int dark, int height) {
+        String wish = "wallpaper." + ending(file.getName()) + " " + dark + " " + height;
+        shell("rm -f " + SEEN_FILE + "; echo '" + wish + "' > " + WALLPAPER_FILE);
+        return wish;
+    }
+
+    /** Only the last place of the sliders counts when they are moved quickly. */
+    private void tuneLater(File file, int dark, int height) {
+        int mine = tunes.incrementAndGet();
+        worker.execute(() -> {
+            if (mine != tunes.get() || !isOnTv(file)) return;
+            write(file, dark, height);
+            if (ask().onScreen()) shell("am start -n " + APP + "/.HomeActivity");
+        });
+    }
+
+    private void removeWallpaper() {
+        shell("rm -f " + WALLPAPER_FILE + " " + WALLPAPER_FILE + ".* " + SEEN_FILE);
+        if (ask().onScreen()) shell("am start -n " + APP + "/.HomeActivity");
     }
 
     /** Brings back the home screen that was there before ours. */
@@ -1080,6 +1555,8 @@ public final class ConsoleLarp {
     private long askAgain;
     /** Clicks that are not done yet. */
     private final AtomicInteger clicks = new AtomicInteger();
+    /** Counts how often the sliders were moved. */
+    private final AtomicInteger tunes = new AtomicInteger();
     /** Something that went wrong, shown for some seconds. */
     private volatile String notice = "";
     private volatile long noticeEnd;
@@ -1098,9 +1575,10 @@ public final class ConsoleLarp {
     /** Until the click is done, the window keeps showing what was clicked. */
     private void click(Runnable work) {
         clicks.incrementAndGet();
-        message.setText("One moment...");
+        say("One moment...");
         content.repaint();
         worker.execute(() -> {
+            noticeEnd = 0; // It was about the click before this one
             try {
                 work.run();
             } finally {
@@ -1109,6 +1587,12 @@ public final class ConsoleLarp {
                 look();
             }
         });
+    }
+
+    /** Until the next look at the TV. */
+    private void say(String text) {
+        message.setText(text);
+        wallpaper.line.setText(text);
     }
 
     private void notice(String text) {
@@ -1210,10 +1694,14 @@ public final class ConsoleLarp {
         }
     }
 
-    /** Runs ADB and gives back what it wrote, or an empty text when it took too long. */
     private String adb(int seconds, String... words) {
         List<String> command = new ArrayList<>(List.of(adb));
         command.addAll(List.of(words));
+        return run(seconds, command.toArray(new String[0]));
+    }
+
+    /** Runs a program and gives back what it wrote, or an empty text when it took too long. */
+    private static String run(int seconds, String... command) {
         try {
             Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
             process.getOutputStream().close();

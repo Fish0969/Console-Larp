@@ -38,6 +38,17 @@ public final class MotionTest {
         }
         check(Motion.next(tiles, new float[]{0, 206, 0, 406}, 1, 0) == 1, "a new page starts at the same height");
 
+        // A wallpaper of any shape leaves no gap, wherever it is moved
+        for (float[] picture : new float[][]{{1920, 1080}, {3840, 2160}, {1000, 1000}, {1080, 1920}, {3440, 1440}}) {
+            for (int height = -100; height <= 100; height += 5) {
+                float[] place = Motion.cover(picture[0], picture[1], 1920, 1080, height);
+                check(place[0] < 0.01f && place[1] < 0.01f && place[0] + place[2] > 1919.9f && place[1] + place[3] > 1079.9f, "no gap at " + height);
+                check(Math.abs(place[2] / place[3] - picture[0] / picture[1]) < 0.001f, "it keeps its shape");
+            }
+        }
+        check(Motion.cover(1920, 1080, 1920, 1080, 0)[2] == 1920, "in the middle it is not made bigger");
+        check(Math.abs(Motion.cover(1920, 1080, 1920, 1080, 100)[1]) < 0.01f, "100 shows its upper end");
+
         System.out.println("Motion: OK");
     }
 

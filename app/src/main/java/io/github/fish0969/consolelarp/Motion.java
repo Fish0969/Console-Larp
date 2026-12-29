@@ -56,6 +56,19 @@ final class Motion {
         return next;
     }
 
+    /**
+     * Where a wallpaper lies so that it always covers the whole screen. The program on the computer does the same.
+     *
+     * @param height from -100 to 100: which part of it is seen, 100 is its upper end. Then it is a bit bigger, or else there is nothing to move
+     * @return left, top, width and height
+     */
+    static float[] cover(float pictureWide, float pictureHigh, float wide, float high, int height) {
+        float move = Math.max(-1, Math.min(1, height / 100f));
+        float size = Math.max(wide / pictureWide, high / pictureHigh) * (1 + 0.4f * Math.abs(move));
+        float w = pictureWide * size, h = pictureHigh * size;
+        return new float[]{(wide - w) / 2, (high - h) * (1 - move) / 2, w, h};
+    }
+
     private Motion() {
     }
 }

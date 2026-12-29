@@ -4,10 +4,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.provider.Settings;
 
@@ -18,9 +16,9 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * A black wall of flat tiles in one strong colour, three rows high. Its three pages lie beside each other: the first
- * apps, the home page with the big tile of the app that was opened last, and the store. Three more pages open over it:
- * all apps, the settings and the achievements.
+ * A long black wall of flat tiles in one strong colour, three rows high. It has three parts: the first apps, the home
+ * part with the big tile of the app that was opened last, and the store. Three pages open over it: all apps, the
+ * settings and the achievements.
  */
 final class FlatMenu extends ScoreMenu {
 
@@ -29,16 +27,17 @@ final class FlatMenu extends ScoreMenu {
     private static final int GREY = 0xFF4A4A4A, DARK = 0xFF262626, QUIET = 0xFF8E8E8E, DIM = 0xFF5F5F5F;
     // Tiles: how big, the room between them, where the first row is, and how far from the left the first one is
     private static final float TILE = 217, GAP = 7, STEP = TILE + GAP, TOP = 302, LEFT = 45, WIDE = 383, GROUP = 64;
-    private static final float BIG = 4 * STEP - GAP, ALL_HIGH = 3 * STEP - GAP;
+    // The biggest tile, and how high the plate with the words is on a wide one
+    private static final float BIG = 4 * STEP - GAP, ALL_HIGH = 3 * STEP - GAP, PLATE = 82;
     private static final float TITLE_Y = 216, HEAD_Y = 272, TITLE = 52, LABEL = 25;
     private static final int ROWS = 3, MOST_PINS = 12, MOST_SMALL = 4;
 
-    /** The lines: what can be chosen beside each other. The home page has two of them, because an app can also be in the news. */
+    /** The lines: what can be chosen beside each other. The home part has two of them, because an app can also be in the news. */
     private static final int PINS = 0, HOME = 1, NEWS = 2, STORE = 3, APPS = 4, PAGES = 5, GOALS = 6;
-    /** The page of every line. The first three are beside each other. */
-    private static final int[] PAGE = {0, 1, 1, 2, 3, 4, 5};
-    private static final int[] TITLES = {R.string.pins, R.string.column_home, R.string.store, R.string.my_apps, R.string.column_settings, R.string.achievements};
-    private static final int INNER = 3;
+    /** The page of every line: the wall, or one that opens over it. And the part of the wall. */
+    private static final int[] PAGE = {0, 0, 0, 0, 1, 2, 3}, PART = {0, 1, 1, 2};
+    private static final int[] PARTS = {R.string.pins, R.string.column_home, R.string.store};
+    private static final int[] TITLES = {0, R.string.my_apps, R.string.column_settings, R.string.achievements};
     private static final String LIBRARY = "own:library", GEAR = "own:settings", KIND = "own:kind";
     private static final int[] KINDS = {Apps.VIDEO, Apps.GAMES, Apps.MUSIC, Apps.PHOTOS, Apps.APPS};
     private static final int[] KIND_ICONS = {R.drawable.icon_video, R.drawable.icon_games, R.drawable.icon_music, R.drawable.icon_photos, R.drawable.icon_apps};
@@ -59,22 +58,22 @@ final class FlatMenu extends ScoreMenu {
     private final int usual, light, behind;
     private final Typeface thin;
     private final Map<String, Integer> icons = loadPageIcons();
-    private final LinearGradient shade = new LinearGradient(0, 0, 0, 1, 0, 0xC0000000, Shader.TileMode.CLAMP);
 
     private List<Apps.Column> columns = new ArrayList<>();
     private List<Apps.Item> recent = new ArrayList<>();
     /** The edges of every tile, in the order of the lines. */
     private final List<List<RectF>> boxes = new ArrayList<>();
     private final List<Heading> headings = new ArrayList<>();
-    /** Colours behind a picture in a square tile and in a wide one. */
+    /** Colours behind a picture in a square tile, in a wide one, and in the big one at home. */
     private final Map<Apps.Item, Bitmap> square = new HashMap<>(), wide = new HashMap<>();
+    private Bitmap biggest;
     private final Map<Apps.Item, String> counts = new HashMap<>();
 
-    /** Where the wall is now, counted in pages, and how far a page has come over it. */
-    private float wall = 1, over;
-    private int innerPage = INNER, from = HOME;
-    /** How far every page is moved to the left, and where it goes. */
-    private final float[] scroll = new float[PAGE.length], goal = new float[PAGE.length];
+    /** Which name above the wall is white now, counted in parts, and how far a page has come over it. */
+    private float bright = 1, over;
+    private int innerPage = 1, from = HOME, part = -1;
+    /** How far every page is moved to the left, where it goes, and where the parts of the wall start. */
+    private final float[] scroll = new float[TITLES.length], goal = new float[TITLES.length], starts = new float[PARTS.length];
     /** From 0 to 1 since something else was chosen. */
     private float fresh = 1;
     private Apps.Item told;
@@ -85,6 +84,7 @@ final class FlatMenu extends ScoreMenu {
         usual = COLOURS[colour][0];
         light = COLOURS[colour][1];
         behind = COLOURS[colour][2];
+        line = HOME; // An app that is in two parts is chosen here at the beginning, see setLines
         thin = Typeface.createFromAsset(context.getAssets(), "selawik-light.ttf");
         for (int icon : KIND_ICONS) loadIcon(icon);
         for (int icon : new int[]{R.drawable.line_bell, R.drawable.line_library, R.drawable.line_settings, R.drawable.line_star}) loadIcon(icon);
@@ -118,7 +118,7 @@ final class FlatMenu extends ScoreMenu {
         for (Apps.Item item : recent) {
             if (square.containsKey(item)) continue;
             square.put(item, softColours(item.picture.bitmap, 1));
-            wide.put(item, softColours(item.picture.bitmap, WIDE / TILE));
+            wide.put(item, softColours(item.picture.bitmap, WIDE / (TILE + PLATE)));
         }
 
         List<List<Apps.Item>> loaded = new ArrayList<>();
@@ -133,13 +133,13 @@ final class FlatMenu extends ScoreMenu {
             setMenu(new ArrayList<>(), 0, -1, stayOn);
             return;
         }
-        loadHome(loaded, pages, store);
         List<Apps.Item> pins = recent.subList(0, Math.min(MOST_PINS, recent.size()));
-        addGrid(loaded, PINS, pins, LEFT, TILE);
-
+        float home = pins.isEmpty() ? LEFT : addGrid(loaded, PINS, pins, LEFT, TILE) + GROUP, shop = loadHome(loaded, pages, store, home);
+        starts[1] = home - LEFT;
+        starts[2] = shop - LEFT;
         if (store != null) {
             loaded.get(STORE).add(store);
-            boxes.get(STORE).add(new RectF(LEFT, TOP, LEFT + BIG, TOP + ALL_HIGH));
+            boxes.get(STORE).add(new RectF(shop, TOP, shop + BIG, TOP + ALL_HIGH));
         }
         // The kinds of apps, as in a shop. They open the page with all apps
         List<Apps.Item> kinds = new ArrayList<>();
@@ -155,7 +155,7 @@ final class FlatMenu extends ScoreMenu {
             headings.add(new Heading(PAGE[APPS], x, name));
             x = addGrid(loaded, APPS, apps, x, TILE) + GROUP;
         }
-        float right = store == null ? LEFT : LEFT + BIG + GROUP;
+        float right = store == null ? shop : shop + BIG + GROUP;
         if (!kinds.isEmpty()) headings.add(new Heading(PAGE[STORE], right, say(R.string.browse_apps)));
         addGrid(loaded, STORE, kinds, right, WIDE);
         addGrid(loaded, PAGES, pages, LEFT, TILE);
@@ -166,28 +166,35 @@ final class FlatMenu extends ScoreMenu {
         setMenu(loaded, HOME, -1, stayOn);
         // At the beginning the big tile is chosen
         if (stayOn == null && line == HOME) place[HOME] = Math.min(1, loaded.get(HOME).size() - 1);
-        if (PAGE[line] >= INNER) innerPage = PAGE[line];
+        if (PAGE[line] > 0) innerPage = PAGE[line];
         aim();
         System.arraycopy(goal, 0, scroll, 0, goal.length);
     }
 
-    private void loadHome(List<List<Apps.Item>> loaded, List<Apps.Item> pages, Apps.Item store) {
-        List<Apps.Item> home = loaded.get(HOME), side = loaded.get(NEWS);
+    /** @param x where this part starts. @return where the next one starts */
+    private float loadHome(List<List<Apps.Item>> loaded, List<Apps.Item> pages, Apps.Item store, float x) {
+        List<Apps.Item> home = loaded.get(HOME);
         List<RectF> at = boxes.get(HOME);
         home.add(card);
-        at.add(new RectF(LEFT, TOP, LEFT + TILE, TOP + ALL_HIGH));
+        at.add(new RectF(x, TOP, x + TILE, TOP + ALL_HIGH));
         List<Apps.Item> last = recent(columns, facts);
-        float x = LEFT + STEP, below = TOP + 2 * STEP;
+        x += STEP;
         if (last.isEmpty() && store != null) last.add(store);
         if (!last.isEmpty()) {
+            int small = Math.min(last.size() - 1, MOST_SMALL);
+            if (small == 1) small = 0; // It would be too wide for its picture, and is among the pins too
+            float below = TOP + 2 * STEP, left = x, high = small == 0 ? ALL_HIGH : below - GAP - TOP;
             home.add(last.get(0));
-            at.add(new RectF(x, TOP, x + BIG, below - GAP));
-            for (int i = 1; i < Math.min(last.size(), MOST_SMALL + 1); i++) {
-                home.add(last.get(i));
-                float left = x + (i - 1) * STEP;
-                at.add(new RectF(left, below, left + TILE, below + TILE));
+            at.add(new RectF(x, TOP, x + BIG, TOP + high));
+            biggest = softColours(last.get(0).picture.bitmap, BIG / high);
+            for (int i = 0; i < small; i++) {
+                home.add(last.get(i + 1));
+                // Wider ones when there are only a few, so that nothing stays empty
+                int steps = MOST_SMALL / small + (i < MOST_SMALL % small ? 1 : 0);
+                at.add(new RectF(left, below, left + steps * STEP - GAP, below + TILE));
+                left += steps * STEP;
             }
-            x += 4 * STEP;
+            x += MOST_SMALL * STEP;
         }
         List<Apps.Item> three = new ArrayList<>();
         if (!pages.isEmpty()) three.add(ShelfMenu.own(GEAR, say(R.string.column_settings)));
@@ -206,9 +213,9 @@ final class FlatMenu extends ScoreMenu {
             if (item.id.equals(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) || item.id.equals(Settings.ACTION_WIFI_SETTINGS)
                     || item.id.equals(Settings.ACTION_BLUETOOTH_SETTINGS)) own.add(item);
         }
-        if (!own.isEmpty()) headings.add(new Heading(PAGE[HOME], x, say(R.string.this_tv)));
-        addGrid(loaded, NEWS, own, x, WIDE);
-        if (side.isEmpty()) boxes.get(NEWS).clear();
+        if (own.isEmpty()) return x;
+        headings.add(new Heading(PAGE[HOME], x, say(R.string.this_tv)));
+        return addGrid(loaded, NEWS, own, x, WIDE) + GROUP;
     }
 
     /** Fills one column after the other, from above to below. @return where the last one ends */
@@ -234,26 +241,12 @@ final class FlatMenu extends ScoreMenu {
     @Override
     void go(int x, int y) {
         if (lines.isEmpty()) return;
-        RectF here = boxes.get(line).get(place[line]);
-        int page = PAGE[line];
-        if (choose(page, here, x, y) || y != 0 || page >= INNER) return;
-        // Over the edge is the next page of the wall. Pages without anything are not there
-        page += x;
-        if (page < 0 || page >= INNER) return;
-        float right = 0;
-        for (int i = 0; i < PAGE.length; i++) if (PAGE[i] == page) for (RectF box : boxes.get(i)) right = Math.max(right, box.right);
-        if (right == 0) return;
-        // As if the last tile was just beside it
-        float edge = x > 0 ? 0 : right;
-        choose(page, new RectF(edge, here.top, edge, here.bottom), x, 0);
-    }
-
-    /** Goes to the nearest tile of a page in that direction. @return false when there is none */
-    private boolean choose(int page, RectF from, int x, int y) {
+        // To the nearest tile in that direction
+        RectF from = boxes.get(line).get(place[line]);
         float least = Float.MAX_VALUE;
         int newLine = -1, newPlace = 0;
         for (int i = 0; i < PAGE.length; i++) {
-            if (PAGE[i] != page) continue;
+            if (PAGE[i] != PAGE[line]) continue;
             for (int j = 0; j < boxes.get(i).size(); j++) {
                 RectF to = boxes.get(i).get(j);
                 float gap = x > 0 ? to.left - from.right : x < 0 ? from.left - to.right : y > 0 ? to.top - from.bottom : from.top - to.bottom;
@@ -265,16 +258,14 @@ final class FlatMenu extends ScoreMenu {
                 newPlace = j;
             }
         }
-        if (newLine < 0) return false;
-        choose(newLine, newPlace);
-        return true;
+        if (newLine >= 0) choose(newLine, newPlace);
     }
 
     private void choose(int newLine, int newPlace) {
         line = newLine;
         place[line] = newPlace;
         fresh = 0;
-        if (PAGE[line] >= INNER) innerPage = PAGE[line];
+        if (PAGE[line] > 0) innerPage = PAGE[line];
         aim();
         changed();
     }
@@ -307,8 +298,8 @@ final class FlatMenu extends ScoreMenu {
 
     @Override
     boolean back() {
-        if (lines.isEmpty() || PAGE[line] == PAGE[HOME]) return false;
-        int to = PAGE[line] >= INNER && !lines.get(from).isEmpty() ? from : HOME;
+        if (lines.isEmpty() || line == HOME || line == NEWS) return false;
+        int to = PAGE[line] > 0 && !lines.get(from).isEmpty() ? from : HOME;
         choose(to, Math.min(place[to], lines.get(to).size() - 1));
         return true;
     }
@@ -330,7 +321,7 @@ final class FlatMenu extends ScoreMenu {
 
     @Override
     String lineName() {
-        return say(line == NEWS ? R.string.whats_new : TITLES[PAGE[line]]);
+        return say(line == NEWS ? R.string.whats_new : PAGE[line] > 0 ? TITLES[PAGE[line]] : PARTS[PART[line]]);
     }
 
     // ---- Movement ----
@@ -338,10 +329,15 @@ final class FlatMenu extends ScoreMenu {
     /** The chosen tile and a part of the next one are on the screen, and there is never anything empty at the right end. */
     private void aim() {
         int page = PAGE[line];
-        float end = 0;
+        float end = 0, first = page > 0 ? 0 : starts[PART[line]];
         for (int i = 0; i < PAGE.length; i++) if (PAGE[i] == page) for (RectF box : boxes.get(i)) end = Math.max(end, box.right);
+        // Another part of the wall is seen from its beginning
+        if (page == 0 && part != PART[line]) {
+            part = PART[line];
+            goal[0] = first;
+        }
         RectF box = boxes.get(line).get(place[line]);
-        float to = Math.min(box.left - 130, Math.max(goal[page], box.right + 130 - width()));
+        float to = Math.max(first, Math.min(box.left - 130, Math.max(goal[page], box.right + 130 - width())));
         goal[page] = Math.max(0, Math.min(to, end + LEFT - width()));
     }
 
@@ -349,12 +345,11 @@ final class FlatMenu extends ScoreMenu {
     boolean animate(float seconds) {
         boolean moving = super.animate(seconds);
         if (lines.isEmpty()) return moving;
-        int page = PAGE[line];
-        float wallGoal = page < INNER ? page : PAGE[from], overGoal = page < INNER ? 0 : 1;
-        wall = Motion.approach(wall, wallGoal, seconds);
+        float overGoal = PAGE[line] > 0 ? 1 : 0, brightGoal = PART[PAGE[line] > 0 ? from : line];
+        bright = Motion.approach(bright, brightGoal, seconds);
         over = Motion.approach(over, overGoal, seconds);
         fresh = Math.min(1, fresh + seconds * 7);
-        moving |= wall != wallGoal || over != overGoal || fresh < 1;
+        moving |= bright != brightGoal || over != overGoal || fresh < 1;
         for (int i = 0; i < goal.length; i++) {
             scroll[i] = Motion.approach(scroll[i], goal[i], seconds);
             moving |= scroll[i] != goal[i];
@@ -372,13 +367,11 @@ final class FlatMenu extends ScoreMenu {
         if (over < 1) {
             drawTop(canvas, width);
             float x = 39;
-            for (int i = 0; i < INNER; i++) {
-                float seen = Math.max(0, 1 - Math.abs(i - wall));
-                x += write(canvas, say(TITLES[i]), x, TITLE_Y, TITLE, thin, blend(DIM, Color.WHITE, seen), Paint.Align.LEFT) + 50;
+            for (int i = 0; i < PARTS.length; i++) {
+                float seen = Math.max(0, 1 - Math.abs(i - bright));
+                x += write(canvas, say(PARTS[i]), x, TITLE_Y, TITLE, thin, blend(DIM, Color.WHITE, seen), Paint.Align.LEFT) + 50;
             }
-            for (int i = 0; i < INNER; i++) {
-                if (Math.abs(i - wall) < 1) drawPage(canvas, i, (i - wall) * width, width);
-            }
+            drawPage(canvas, 0, 0, width);
         }
         if (over > 0) {
             int layer = over < 1 ? canvas.saveLayerAlpha(0, 0, width, 1080, (int) (255 * over)) : canvas.save();
@@ -441,7 +434,7 @@ final class FlatMenu extends ScoreMenu {
         } else if (item.about == null && !(list == STORE && index == 0)) {
             drawApp(canvas, list, item, box);
         } else {
-            boolean big = box.width() > WIDE, broad = box.width() > TILE;
+            boolean big = box.height() > TILE, broad = box.width() > TILE;
             fill(big || item.id.equals(LIBRARY) ? light : list == PAGES ? GREY : usual);
             canvas.drawRect(box, paint);
             float size = big ? 250 : broad ? 76 : 92;
@@ -475,24 +468,17 @@ final class FlatMenu extends ScoreMenu {
     }
 
     private void drawApp(Canvas canvas, int list, Apps.Item item, RectF box) {
-        boolean broad = box.width() > TILE, big = box.width() > WIDE;
+        boolean broad = box.width() > TILE, big = box.height() > TILE;
+        float plate = big ? 104 : broad ? PLATE : 50;
         canvas.save();
         canvas.clipRect(box);
-        drawPicture(canvas, item.picture.bitmap, (broad ? wide : square).get(item), box.left, box.top, box.right, box.bottom, broad ? 0.5f : 0.56f,
-                big ? 0.39f : broad ? 0.32f : 0.42f);
-        float dark = big ? 104 : broad ? 82 : 96;
-        if (broad) {
-            // A plate that lets the picture through
-            fill(0xB4000000);
-            canvas.drawRect(box.left, box.bottom - dark, box.right, box.bottom, paint);
-        } else {
-            canvas.translate(0, box.bottom - dark);
-            canvas.scale(1, dark);
-            paint.setShader(shade);
-            fill(Color.WHITE);
-            canvas.drawRect(box.left, 0, box.right, 1, paint);
-            paint.setShader(null);
-        }
+        // As if the tile began higher, so that the middle of the picture is above the plate
+        float top = broad && !big ? box.top - plate : box.top;
+        drawPicture(canvas, item.picture.bitmap, big ? biggest : (broad ? wide : square).get(item), box.left, top, box.right, box.bottom,
+                big ? 0.5f : broad ? 0.36f : 0.62f, big ? 0.39f : broad ? 0.5f : 0.4f);
+        // It lets the picture through
+        fill(0xB4000000);
+        canvas.drawRect(box.left, box.bottom - plate, box.right, box.bottom, paint);
         canvas.restore();
         if (big) {
             write(canvas, item.name, box.left + 26, box.bottom - 36, 48, thin, Color.WHITE, box.width() - 430);

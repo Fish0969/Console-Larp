@@ -1,14 +1,27 @@
 import com.sun.net.httpserver.HttpServer;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.ImageTypeSpecifier;
+import javax.imageio.ImageWriter;
+import javax.imageio.metadata.IIOMetadata;
+import javax.imageio.metadata.IIOMetadataNode;
+import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.ImageOutputStream;
 
 /** Tests how the program for the computer understands ADB and the TV. Run it with: bash tests/run.sh */
 public final class ConsoleLarpTest {
@@ -73,8 +86,9 @@ public final class ConsoleLarpTest {
             float[] place = ConsoleLarp.cover(1000, 800, 1920, 1080, height);
             check(place[0] < 0.01f && place[1] < 0.01f && place[0] + place[2] > 1919.9f && place[1] + place[3] > 1079.9f, "a wallpaper without a gap at " + height);
         }
-        check(ConsoleLarp.ending("C:\\a.b\\Film.MP4").equals("mp4") && ConsoleLarp.ending("photo.jpeg").equals("jpg")
-                && ConsoleLarp.ending("scene.pkg").isEmpty() && ConsoleLarp.ending("mp4.exe").isEmpty(), "which files a TV can show");
+        check(ConsoleLarp.ending("C:\\a.b\\Moving.GIF").equals("gif") && ConsoleLarp.ending("photo.jpeg").equals("jpg")
+                && ConsoleLarp.ending("film.mp4").isEmpty() && ConsoleLarp.ending("gif.exe").isEmpty(), "which files a TV can show");
+        testGif();
         System.out.println("Computer: OK");
     }
 
@@ -103,22 +117,86 @@ public final class ConsoleLarpTest {
         HttpServer website = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         website.createContext("/", call -> {
             String path = call.getRequestURI().getPath();
-            call.getResponseHeaders().set("Content-Type", path.equals("/watch") ? "text/html; charset=utf-8" : path.equals("/film") ? "video/mp4" : "application/octet-stream");
-            byte[] film = "a film".getBytes();
-            call.sendResponseHeaders(path.equals("/gone.mp4") ? 404 : 200, film.length);
-            call.getResponseBody().write(film);
+            call.getResponseHeaders().set("Content-Type", path.equals("/watch") ? "text/html; charset=utf-8" : path.equals("/photo") ? "image/jpeg"
+                    : path.equals("/film.mp4") ? "video/mp4" : "application/octet-stream");
+            byte[] picture = "a photo".getBytes();
+            call.sendResponseHeaders(path.equals("/gone.png") ? 404 : 200, picture.length);
+            call.getResponseBody().write(picture);
             call.close();
         });
         website.start();
         String address = "http://127.0.0.1:" + website.getAddress().getPort();
-        File film = ConsoleLarp.download(address + "/film");
-        check(film.getName().endsWith(".mp4") && film.length() == 6, "a film without an ending");
-        check(ConsoleLarp.download(address + "/one.webm").getName().endsWith(".webm"), "the ending says what it is");
-        check(problem(() -> ConsoleLarp.download(address + "/watch")).contains("a page"), "a page is not a film");
-        check(problem(() -> ConsoleLarp.download(address + "/gone.mp4")).contains("404"), "a film that is gone");
+        File picture = ConsoleLarp.download(address + "/photo");
+        check(picture.getName().endsWith(".jpg") && picture.length() == 7, "a picture without an ending");
+        check(ConsoleLarp.download(address + "/one.gif").getName().endsWith(".gif"), "the ending says what it is");
+        check(problem(() -> ConsoleLarp.download(address + "/watch")).contains("not a picture"), "a page is not a picture");
+        check(problem(() -> ConsoleLarp.download(address + "/film.mp4")).contains("not a picture"), "a film is not a picture");
+        check(problem(() -> ConsoleLarp.download(address + "/gone.png")).contains("404"), "a picture that is gone");
         check(problem(() -> ConsoleLarp.download("https://a b")).contains("not written"), "no real link");
         website.stop(0);
-        check(problem(() -> ConsoleLarp.download(address + "/film")).contains("does not answer"), "a website that is off");
+        check(problem(() -> ConsoleLarp.download(address + "/photo")).contains("does not answer"), "a website that is off");
+    }
+
+    /** A blue square that jumps over a red wall. Only the square is in the pictures after the first one. */
+    private static File gif(int wide, int high, int count, int delay) throws IOException {
+        File file = File.createTempFile("console-larp-test", ".gif");
+        file.deleteOnExit();
+        ImageWriter writer = ImageIO.getImageWritersByFormatName("gif").next();
+        try (ImageOutputStream to = ImageIO.createImageOutputStream(file)) {
+            writer.setOutput(to);
+            writer.prepareWriteSequence(null);
+            for (int i = 0; i < count; i++) {
+                BufferedImage part = i == 0 ? new BufferedImage(wide, high, BufferedImage.TYPE_INT_RGB) : new BufferedImage(wide / 10, high / 10, BufferedImage.TYPE_INT_RGB);
+                Graphics2D canvas = part.createGraphics();
+                canvas.setColor(i == 0 ? Color.RED : Color.BLUE);
+                canvas.fillRect(0, 0, wide, high);
+                IIOMetadata about = writer.getDefaultImageMetadata(ImageTypeSpecifier.createFromRenderedImage(part), null);
+                IIOMetadataNode tree = (IIOMetadataNode) about.getAsTree("javax_imageio_gif_image_1.0");
+                IIOMetadataNode where = (IIOMetadataNode) tree.getElementsByTagName("ImageDescriptor").item(0);
+                IIOMetadataNode then = (IIOMetadataNode) tree.getElementsByTagName("GraphicControlExtension").item(0);
+                where.setAttribute("imageLeftPosition", String.valueOf(i == 0 ? 0 : (i - 1) * wide / 10));
+                then.setAttribute("disposalMethod", i == 0 ? "doNotDispose" : "restoreToPrevious");
+                then.setAttribute("delayTime", String.valueOf(delay));
+                about.setFromTree("javax_imageio_gif_image_1.0", tree);
+                writer.writeToSequence(new IIOImage(part, null, about), null);
+            }
+            writer.endWriteSequence();
+        }
+        writer.dispose();
+        return file;
+    }
+
+    /** Big GIFs get smaller and calmer, so that a TV has enough time for them. */
+    private static void testGif() throws IOException {
+        File easy = gif(400, 300, 5, 7), big = gif(1920, 1080, 10, 4);
+        check(ConsoleLarp.small(easy).equals(easy), "an easy GIF stays as it is");
+        File small = ConsoleLarp.small(big);
+        ImageReader reader = ImageIO.getImageReadersByFormatName("gif").next();
+        try (ImageInputStream from = ImageIO.createImageInputStream(small)) {
+            reader.setInput(from);
+            check(reader.getNumImages(true) == 5, "every second picture is left out");
+            BufferedImage last = reader.read(4);
+            check(last.getWidth() == 960 && last.getHeight() == 540, "it is smaller");
+            Color wall = new Color(last.getRGB(48, 27)), square = new Color(last.getRGB(816, 27));
+            check(wall.getRed() > 240 && wall.getBlue() < 15 && square.getBlue() > 240 && square.getRed() < 15, "the square is only where it jumped to");
+            int time = 0;
+            for (int i = 0; i < 5; i++) {
+                IIOMetadataNode tree = (IIOMetadataNode) reader.getImageMetadata(i).getAsTree("javax_imageio_gif_image_1.0");
+                time += Integer.parseInt(((IIOMetadataNode) tree.getElementsByTagName("GraphicControlExtension").item(0)).getAttribute("delayTime"));
+            }
+            check(time == 40, "it is as long as before");
+        }
+        reader.dispose();
+        check(ConsoleLarp.small(small).equals(small), "it is made only once");
+        Files.write(easy.toPath(), "no picture".getBytes());
+        check(problem(() -> ConsoleLarp.small(easy)).contains("broken"), "a GIF that is none");
+        Files.write(easy.toPath(), new byte[0]);
+        check(problem(() -> ConsoleLarp.small(easy)).contains("broken"), "an empty GIF");
+        byte[] half = Files.readAllBytes(big.toPath());
+        Files.write(easy.toPath(), Arrays.copyOf(half, half.length / 2));
+        String answer = problem(() -> ConsoleLarp.small(easy));
+        check(answer.isEmpty() || answer.contains("broken"), "half of a GIF: " + answer);
+        small.delete();
     }
 
     private interface Work {

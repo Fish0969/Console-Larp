@@ -64,6 +64,8 @@ abstract class Menu extends View {
 
     /** How long the short start of a style takes, and leaving for an app and coming back, in seconds. */
     private static final float LEAVE = 0.28f, RETURN = 0.35f;
+    /** False while the wallpaper of the user is behind the menu, then a style must not cover it. */
+    boolean alone = true;
     /** 1 when an app has taken the place of the menu, 0 when only the menu is there, in between on the way. */
     float gone;
     private Runnable then;

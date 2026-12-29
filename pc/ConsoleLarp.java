@@ -37,6 +37,7 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -56,7 +57,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.prefs.Preferences;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.imageio.IIOException;
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.ImageTypeSpecifier;
+import javax.imageio.ImageWriter;
+import javax.imageio.metadata.IIOMetadata;
+import javax.imageio.metadata.IIOMetadataNode;
+import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.ImageOutputStream;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JFrame;
@@ -93,6 +103,8 @@ public final class ConsoleLarp {
                     ps3(8, "Deep blue", 0x2F5FD0), ps3(9, "Violet", 0xA94FB8), ps3(10, "Orange", 0xE87A33), ps3(11, "Brown", 0x86603F),
                     ps3(12, "Red", 0xD9463F), menu("PS2 interface", "", 6, 0), menu("PS1 interface", "", 5, 0))),
             new Category("Xbox", List.of(menu("Xbox Series X interface", "", 11, 0), menu("Xbox Series S interface", "", 11, 1),
+                    new Version("Xbox One interface", "2020", 16, 0, "Green", 0x107C10), new Version("Xbox One interface", "2020", 16, 1, "Blue", 0x0F71D8),
+                    new Version("Xbox One interface", "2020", 16, 2, "Red", 0xE32233), new Version("Xbox One interface", "2020", 16, 3, "Purple", 0x744DA9),
                     new Version("Xbox One interface", "2013", 14, 0, "Blue", 0x1970FE), new Version("Xbox One interface", "2013", 14, 1, "Green", 0x16A016),
                     menu("Xbox 360 interface", "2011", 2, 0), menu("Xbox 360 interface", "2008", 3, 0),
                     menu("Xbox 360 interface", "2005", 4, 0), menu("Xbox interface", "2001", 9, 0))),
@@ -105,6 +117,7 @@ public final class ConsoleLarp {
     private static final Color GREEN = new Color(0x62B81F), YELLOW = new Color(0xE8B01E);
 
     private static final String APP = "io.github.fish0969.consolelarp";
+    private static final boolean WINDOWS = File.separatorChar == '\\';
 
     /** The home screens of Google. They do not let another one take over, so they are switched off meanwhile. */
     private static final List<String> LAUNCHERS = List.of("com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher");
@@ -122,9 +135,9 @@ public final class ConsoleLarp {
         return new Version(title, note, style, colour, "", 0);
     }
 
-    /** The menus that are open enough for a wallpaper, HomeActivity knows them too. Those of the PS3 look the same with it. */
+    /** The menus that are open enough for a wallpaper, HomeActivity knows them too. One colour is enough for those with many. */
     private static boolean takesWallpaper(Version version) {
-        return version.style == 7 || version.style == 11 || version.style == 0 && version.colour == 0;
+        return version.style == 7 || version.style == 11 || (version.style == 0 || version.style == 16) && version.colour == 0;
     }
 
     private static Version ps3(int colour, String name, int dot) {
@@ -195,7 +208,7 @@ public final class ConsoleLarp {
 
     /** The folder of our app on the TV that a computer can use too. */
     private static final String FILES = "/sdcard/Android/data/" + APP + "/files/", STYLE_FILE = FILES + "style";
-    /** Our wish: which film or picture, how dark, and how high. The app answers in the other file, see Backdrop. */
+    /** Our wish: which picture, how dark, and how high. The app answers in the other file, see Backdrop. */
     private static final String WALLPAPER_FILE = FILES + "wallpaper", SEEN_FILE = FILES + "wallpaper-seen";
     /** The home screen that was there before ours. It is written down on the TV, so every computer can bring it back. */
     private static final String BEFORE_FILE = "/data/local/tmp/console-larp-before";
@@ -325,32 +338,110 @@ public final class ConsoleLarp {
     // ---- Finding a wallpaper. What goes wrong here is told to the user, so the texts of the exceptions are for them ----
 
     /** What a TV can show, and what a website calls it. */
-    private static final Map<String, String> KINDS = Map.of("video/mp4", "mp4", "video/x-m4v", "m4v", "video/webm", "webm",
-            "video/x-matroska", "mkv", "image/jpeg", "jpg", "image/png", "png");
-    private static final long MOST_BYTES = 500L << 20;
+    private static final Map<String, String> KINDS = Map.of("image/jpeg", "jpg", "image/png", "png", "image/gif", "gif");
+    private static final long MOST_BYTES = 100L << 20;
+    /** The processor of a TV has to unpack every picture of a GIF. With these a weak one still has enough time for the menu. */
+    private static final int GIF_DOTS = 960 * 540, GIF_DELAY = 7;
+    private static final String GIF = "javax_imageio_gif_image_1.0", GIF_FILE = "javax_imageio_gif_stream_1.0";
 
-    /** @return the ending of a film or picture that a TV can show, or an empty text */
+    /** @return the ending of a picture that a TV can show, or an empty text */
     static String ending(String name) {
         String ending = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT).replace("jpeg", "jpg");
         return KINDS.containsValue(ending) ? ending : "";
     }
 
-    static boolean isPicture(File file) {
-        return ending(file.getName()).matches("jpg|png");
-    }
-
-    /** @param wish a link to the Steam Workshop, the address of a film or picture, or a file on this computer */
+    /** @param wish a link to the Steam Workshop, the address of a picture, or a file on this computer */
     private static File find(String wish) throws IOException {
         Matcher workshop = Pattern.compile("steamcommunity\\.com/.*[?&]id=(\\d+)").matcher(wish);
-        if (workshop.find()) return fromSteam(steamFolders(), workshop.group(1));
-        if (wish.matches("(?i)https?://.*")) return download(wish);
-        File file = new File(wish.replace("\"", "")); // Windows copies a path with these around it
+        if (workshop.find()) return pictureOf(fromSteam(steamFolders(), workshop.group(1)));
+        File file = wish.matches("(?i)https?://.*") ? download(wish) : new File(wish.replace("\"", "")); // Windows copies a path with these around it
         if (!file.isFile()) throw new IOException("This is not a link, and there is no such file.");
-        if (ending(wish.replace("\"", "")).isEmpty()) throw new IOException("Only films (mp4, webm, mkv) and pictures (jpg, png) work.");
-        return file;
+        if (ending(file.getName()).isEmpty()) throw new IOException("Only pictures (jpg, png) and GIFs work. A film is too much for many TVs.");
+        return ending(file.getName()).equals("gif") ? small(file) : file;
     }
 
-    /** The film of a wallpaper that Steam already downloaded. Nobody has to log in here for that. */
+    /** @return the same GIF when it is easy enough for a TV, or else a smaller and calmer one */
+    static File small(File gif) throws IOException {
+        ImageReader reader = ImageIO.getImageReadersByFormatName("gif").next();
+        ImageWriter writer = ImageIO.getImageWritersByFormatName("gif").next();
+        File file = new File(System.getProperty("java.io.tmpdir"), "console-larp-small.gif");
+        try (ImageInputStream from = ImageIO.createImageInputStream(gif)) {
+            reader.setInput(from);
+            IIOMetadataNode screen = (IIOMetadataNode) reader.getStreamMetadata().getAsTree(GIF_FILE);
+            int wide = number(screen, "LogicalScreenDescriptor", "logicalScreenWidth"), high = number(screen, "LogicalScreenDescriptor", "logicalScreenHeight");
+            int count = reader.getNumImages(true), time = 0;
+            if (gif.equals(file)) return gif; // We made it the last time
+            for (int i = 0; i < count; i++) time += delay((IIOMetadataNode) reader.getImageMetadata(i).getAsTree(GIF));
+            double dots = (double) wide * high;
+            if (dots <= GIF_DOTS && dots * count / time <= (double) GIF_DOTS / GIF_DELAY) return gif;
+
+            double size = Math.min(1, Math.sqrt(GIF_DOTS / dots));
+            BufferedImage all = new BufferedImage(wide, high, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D canvas = all.createGraphics();
+            canvas.setBackground(new Color(0, true));
+            Files.deleteIfExists(file.toPath());
+            try (ImageOutputStream to = ImageIO.createImageOutputStream(file)) {
+                writer.setOutput(to);
+                writer.prepareWriteSequence(null);
+                for (int i = 0, waited = 0; i < count; i++) {
+                    // Every picture is only what changed, and says what happens to that part afterwards
+                    IIOMetadataNode about = (IIOMetadataNode) reader.getImageMetadata(i).getAsTree(GIF);
+                    int x = number(about, "ImageDescriptor", "imageLeftPosition"), y = number(about, "ImageDescriptor", "imageTopPosition");
+                    String then = word(about, "GraphicControlExtension", "disposalMethod");
+                    BufferedImage part = reader.read(i), before = null;
+                    if (then.equals("restoreToPrevious")) {
+                        before = new BufferedImage(part.getWidth(), part.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                        before.createGraphics().drawImage(all, -x, -y, null);
+                    }
+                    canvas.drawImage(part, x, y, null);
+                    waited += delay(about);
+                    if (waited >= GIF_DELAY || i == count - 1) {
+                        write(writer, all, (int) Math.max(1, wide * size), (int) Math.max(1, high * size), waited);
+                        waited = 0;
+                    }
+                    if (before != null || then.equals("restoreToBackgroundColor")) canvas.clearRect(x, y, part.getWidth(), part.getHeight());
+                    if (before != null) canvas.drawImage(before, x, y, null);
+                }
+                writer.endWriteSequence();
+            }
+            return file;
+        } catch (RuntimeException | IIOException e) { // The reader of Java is not careful with these
+            throw new IOException("This GIF is broken, it cannot be opened.");
+        } finally {
+            reader.dispose();
+            writer.dispose();
+        }
+    }
+
+    private static void write(ImageWriter writer, BufferedImage picture, int wide, int high, int delay) throws IOException {
+        BufferedImage small = new BufferedImage(wide, high, BufferedImage.TYPE_INT_RGB);
+        Graphics2D canvas = smooth(small.createGraphics());
+        canvas.drawImage(picture, 0, 0, wide, high, null);
+        canvas.dispose();
+        IIOMetadata about = writer.getDefaultImageMetadata(ImageTypeSpecifier.createFromRenderedImage(small), null);
+        IIOMetadataNode tree = (IIOMetadataNode) about.getAsTree(GIF);
+        ((IIOMetadataNode) tree.getElementsByTagName("GraphicControlExtension").item(0)).setAttribute("delayTime", String.valueOf(delay));
+        about.setFromTree(GIF, tree);
+        writer.writeToSequence(new IIOImage(small, null, about), null);
+    }
+
+    /** How long a picture of a GIF is seen, in hundredths of a second. Everybody takes 10 when it says 0 or 1. */
+    private static int delay(IIOMetadataNode about) {
+        int delay = number(about, "GraphicControlExtension", "delayTime");
+        return delay < 2 ? 10 : delay;
+    }
+
+    private static int number(IIOMetadataNode about, String part, String name) {
+        String word = word(about, part, name);
+        return word.isEmpty() ? 0 : Integer.parseInt(word);
+    }
+
+    private static String word(IIOMetadataNode about, String part, String name) {
+        IIOMetadataNode found = (IIOMetadataNode) about.getElementsByTagName(part).item(0);
+        return found == null ? "" : found.getAttribute(name);
+    }
+
+    /** The film of a wallpaper that Steam already downloaded, a picture is made of it. Nobody has to log in here for that. */
     static File fromSteam(List<File> steams, String id) throws IOException {
         for (File steam : steams) {
             File folder = new File(steam, "steamapps/workshop/content/431960/" + id), about = new File(folder, "project.json");
@@ -361,7 +452,7 @@ public final class ConsoleLarp {
                 throw new IOException("This one is of the type \"" + kind.group(1).toLowerCase(Locale.ROOT)
                         + "\", only Wallpaper Engine itself can show it. Choose one of the type \"Video\".");
             }
-            File[] films = folder.listFiles(file -> !ending(file.getName()).isEmpty() && !isPicture(file));
+            File[] films = folder.listFiles(file -> file.getName().matches("(?i).*\\.(mp4|m4v|webm|mkv)"));
             if (films == null || films.length == 0) throw new IOException("There is no film in this wallpaper.");
             return Collections.max(List.of(films), Comparator.comparingLong(File::length));
         }
@@ -372,7 +463,7 @@ public final class ConsoleLarp {
     private static List<File> steamFolders() {
         String home = System.getProperty("user.home");
         List<String> places = new ArrayList<>(List.of("C:/Program Files (x86)/Steam", home + "/.local/share/Steam"));
-        if (File.separatorChar == '\\') {
+        if (WINDOWS) {
             Matcher place = Pattern.compile("REG_SZ\\s+(.+)").matcher(run(5, "reg", "query", "HKCU\\Software\\Valve\\Steam", "/v", "SteamPath"));
             if (place.find()) places.add(place.group(1).strip());
         }
@@ -398,14 +489,14 @@ public final class ConsoleLarp {
                 String kind = answer.headers().firstValue("content-type").orElse("").replaceAll(";.*", "").strip().toLowerCase(Locale.ROOT);
                 String ending = kind.startsWith("text/") ? "" : KINDS.getOrDefault(kind, ending(answer.uri().getPath()));
                 if (ending.isEmpty()) {
-                    throw new IOException("This link opens a page and not a film. It has to be the address of the film itself, often it ends with .mp4.");
+                    throw new IOException("This link is not a picture. It has to be the address of the picture itself, often it ends with .jpg, .png or .gif.");
                 }
                 File file = new File(System.getProperty("java.io.tmpdir"), "console-larp-wallpaper." + ending);
                 try (OutputStream to = new FileOutputStream(file)) {
                     byte[] part = new byte[1 << 16];
                     long all = 0;
                     for (int count; (count = from.read(part)) > 0; all += count) {
-                        if (all > MOST_BYTES) throw new IOException("This film is too big, a TV has no room for more than 500 MB.");
+                        if (all > MOST_BYTES) throw new IOException("This picture is too big, 100 MB is the most.");
                         to.write(part, 0, count);
                     }
                 }
@@ -421,21 +512,22 @@ public final class ConsoleLarp {
         }
     }
 
-    /** One picture out of a film, made with what the system already has. Null when that is not possible. */
-    private static BufferedImage frameOf(File file) throws IOException {
-        if (isPicture(file)) return ImageIO.read(file);
+    /** One picture out of a film, made with what the system already has. The film itself was too much for a TV. */
+    private static File pictureOf(File film) throws IOException {
         Path folder = Files.createTempDirectory("console-larp");
-        String system = System.getProperty("os.name"), from = file.getAbsolutePath(), to = folder.resolve("frame.png").toString();
-        if (system.startsWith("Windows")) run(20, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "frame.ps1", from, to);
-        else if (system.startsWith("Mac")) run(20, "qlmanage", "-t", "-s", "1280", "-o", folder.toString(), from);
-        else run(20, "ffmpeg", "-nostdin", "-i", from, "-frames:v", "1", "-vf", "scale=1280:-2", to);
-        BufferedImage frame = null;
-        for (File picture : folder.toFile().listFiles()) {
-            frame = ImageIO.read(picture);
-            picture.delete();
+        String system = System.getProperty("os.name"), from = film.getAbsolutePath(), to = folder.resolve("frame.png").toString();
+        if (WINDOWS) run(20, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "frame.ps1", from, to);
+        else if (system.startsWith("Mac")) run(20, "qlmanage", "-t", "-s", "1920", "-o", folder.toString(), from);
+        else run(20, "ffmpeg", "-nostdin", "-i", from, "-frames:v", "1", "-vf", "scale=1920:-2", to);
+        File picture = new File(System.getProperty("java.io.tmpdir"), "console-larp-wallpaper.png");
+        boolean found = false;
+        for (File each : folder.toFile().listFiles()) {
+            Files.move(each.toPath(), picture.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            found = true;
         }
         folder.toFile().delete();
-        return frame;
+        if (!found) throw new IOException("This computer cannot take a picture out of this film.");
+        return picture;
     }
 
     /** Where a wallpaper lies: left, top, width and height. The same as in Motion of the app, there is more about it. */
@@ -478,7 +570,7 @@ public final class ConsoleLarp {
     ConsoleLarp() {
         Flat help = new Flat("Help"), connect = new Flat("Connect"), own = new Flat("Wallpaper");
         wallpaper = new Wallpaper();
-        own.setToolTipText("Your own film or picture behind the menu");
+        own.setToolTipText("Your own picture or GIF behind the menu");
         own.addActionListener(e -> wallpaper.open());
         help.setToolTipText("How to connect a TV");
         help.addActionListener(e -> turnTo("help"));
@@ -1048,7 +1140,7 @@ public final class ConsoleLarp {
 
     /** The page for an own wallpaper: finds it, shows how it will look, and puts it on the TV. */
     private final class Wallpaper extends JPanel {
-        private final Field link = new Field("Link of a wallpaper or a film", 24);
+        private final Field link = new Field("Link of a picture or a GIF", 24);
         private final Stage stage = new Stage();
         private final Slide dark = new Slide("How dark the wallpaper gets", 0, 90, settings.getInt("dark", 40));
         private final Slide height = new Slide("Which part of the wallpaper is seen", -100, 100, settings.getInt("height", 0));
@@ -1086,7 +1178,7 @@ public final class ConsoleLarp {
             for (Category category : CATEGORIES) {
                 for (Version version : category.versions) {
                     if (!takesWallpaper(version)) continue;
-                    Flat choice = new Flat(version.title.replace(" interface", "").replace("Xbox ", ""));
+                    Flat choice = new Flat(version.title.replace(" interface", "").replace("Xbox Series", "Series"));
                     choice.setBorder(BorderFactory.createEmptyBorder(9, 4, 9, 4));
                     choice.addActionListener(e -> open(version));
                     choice.putClientProperty("version", version);
@@ -1101,9 +1193,9 @@ public final class ConsoleLarp {
             sliders.add(height);
             for (Slide slide : new Slide[]{dark, height}) slide.addChangeListener(e -> turn(slide));
             send.addActionListener(e -> {
-                File film = file;
+                File chosen = file;
                 Version behind = menu;
-                click(() -> showWallpaper(film, behind, dark.getValue(), height.getValue()));
+                click(() -> showWallpaper(chosen, behind, dark.getValue(), height.getValue()));
             });
             remove.addActionListener(e -> click(ConsoleLarp.this::removeWallpaper));
             JPanel last = clear(new JPanel(new GridLayout(0, 1, 0, 8)));
@@ -1133,7 +1225,7 @@ public final class ConsoleLarp {
         void open() {
             turnTo("wallpaper");
             String last = settings.get("wallpaper", "");
-            if (file == null && !busy && new File(last).isFile()) load(last);
+            if (file == null && !ending(last).isEmpty() && new File(last).isFile()) load(last);
         }
 
         private void open(Version version) {
@@ -1150,27 +1242,48 @@ public final class ConsoleLarp {
         }
 
         private void choose() {
-            FileDialog dialog = new FileDialog((Frame) SwingUtilities.getWindowAncestor(this), "Choose a film or a picture");
-            dialog.setFile("*.mp4;*.m4v;*.webm;*.mkv;*.jpg;*.jpeg;*.png"); // Only Windows understands this, load() looks again
+            if (!WINDOWS) {
+                ask();
+                return;
+            }
+            work("Choose it in the other window...", () -> {
+                String path = run(3600, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "choose.ps1");
+                SwingUtilities.invokeLater(() -> {
+                    stop("");
+                    if (new File(path).isFile()) load(path);
+                    else if (!path.equals("-")) ask(); // That window did not open
+                });
+            });
+        }
+
+        /** The window of Java. It looks good on a Mac and on Linux. */
+        private void ask() {
+            FileDialog dialog = new FileDialog((Frame) SwingUtilities.getWindowAncestor(this), "Choose a picture or a GIF");
+            dialog.setFilenameFilter((folder, name) -> !ending(name).isEmpty());
             dialog.setVisible(true);
             if (dialog.getFile() != null) load(new File(dialog.getDirectory(), dialog.getFile()).getPath());
         }
 
-        /** Not on the thread of the window, because a download takes its time. */
         void load(String wish) {
-            if (wish.isBlank() || busy) return;
-            busy = true;
-            line.setText("Getting it...");
-            Thread thread = new Thread(() -> {
+            if (wish.isBlank()) return;
+            work("Getting it. A big GIF can take a minute...", () -> {
                 try {
                     File found = find(wish.strip());
-                    BufferedImage frame = frameOf(found);
-                    if (frame == null && isPicture(found)) throw new IOException("This picture cannot be opened.");
+                    BufferedImage frame = ImageIO.read(found);
+                    if (frame == null) throw new IOException("This picture cannot be opened.");
                     SwingUtilities.invokeLater(() -> use(found, frame));
                 } catch (IOException e) {
                     SwingUtilities.invokeLater(() -> stop(e.getMessage()));
                 }
-            }, "Wallpaper");
+            });
+        }
+
+        /** Not on the thread of the window, because a download takes its time. It has to call stop() at the end. */
+        private void work(String text, Runnable what) {
+            if (busy) return;
+            busy = true;
+            line.setText(text);
+            Thread thread = new Thread(what, "Wallpaper");
             thread.setDaemon(true);
             thread.start();
         }
@@ -1179,7 +1292,7 @@ public final class ConsoleLarp {
             file = found;
             stage.frame = frame;
             settings.put("wallpaper", found.getPath());
-            stop(frame != null ? "" : "This computer cannot show a preview of this film, but the TV may play it.");
+            stop(ending(found.getName()).equals("gif") ? "It stands still here, on the TV it moves." : "");
             stage.repaint();
         }
 
@@ -1210,7 +1323,7 @@ public final class ConsoleLarp {
             if (busy) return;
             if (urgent) line.setText(text);
             else if (!note.isEmpty()) line.setText(note);
-            else if (file == null) line.setText("Paste a link of a Wallpaper Engine wallpaper (type Video) or of an mp4, or choose a file.");
+            else if (file == null) line.setText("Paste the link of a picture or a GIF, or choose a file.");
             else line.setText(usable ? " " : "On the first page: " + text);
         }
 
@@ -1365,7 +1478,7 @@ public final class ConsoleLarp {
         return true;
     }
 
-    /** Copies a film or picture to the TV, only when it is not there yet, and shows it behind a menu. */
+    /** Copies a picture to the TV, only when it is not there yet, and shows it behind a menu. */
     private void showWallpaper(File file, Version menu, int dark, int height) {
         if (!isOnTv(file)) {
             SwingUtilities.invokeLater(() -> say("Copying " + Math.max(1, file.length() >> 20) + " MB to the TV. This can take a minute..."));
@@ -1380,8 +1493,8 @@ public final class ConsoleLarp {
             shell("rm -f " + WALLPAPER_FILE + ".*; mv " + copy + " " + nameOnTv(file));
         }
         String wish = write(file, dark, height), seen = "";
-        // Every version of the PS3 menu takes it, so that one keeps the colour it had
-        boolean anyColour = menu.style == 0;
+        // Every version of the PS3 and the last Xbox One menu takes it, so these keep the colour they had
+        boolean anyColour = menu.style == 0 || menu.style == 16;
         if (!openMenu("--ei style " + menu.style + (anyColour ? "" : " --ei colour " + menu.colour), anyColour ? "" : menu.key())) return;
         for (int i = 0; i < 60 && !seen.matches("ok|failed"); i++) {
             pause(250);
@@ -1395,7 +1508,7 @@ public final class ConsoleLarp {
             return;
         }
         removeWallpaper();
-        notice("The TV cannot play this one. An mp4 with 1920 x 1080 works best.");
+        notice("The TV cannot show this one, try another picture.");
     }
 
     private static String nameOnTv(File file) {
@@ -1726,7 +1839,7 @@ public final class ConsoleLarp {
     }
 
     private static String findAdb() {
-        String home = System.getProperty("user.home"), file = File.separatorChar == '\\' ? "adb.exe" : "adb";
+        String home = System.getProperty("user.home"), file = WINDOWS ? "adb.exe" : "adb";
         List<String> folders = new ArrayList<>();
         // shortcut: needs an ADB that is already on the computer, a release has to bring it in this folder
         folders.add("platform-tools");

@@ -24,13 +24,15 @@ import java.util.concurrent.Executors;
 public final class HomeActivity extends Activity implements InputManager.InputDeviceListener {
 
     /** The styles that showStyle knows, and how many colours each has. The program on the computer has the same list. */
-    private static final int[] COLOURS = {Sky.COUNT, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 2, 1};
+    private static final int[] COLOURS = {Sky.COUNT, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 2, 1, 4};
     /** The one with the row of big tiles, a wide ribbon of light flows behind it. */
     private static final int ROW = 7;
     /** The one with the shelves, green or white folds move behind it. */
     private static final int SHELF = 11;
     /** The one with the glass ball, which is a body in space behind the menu. */
     private static final int ORB = 9;
+    /** The one with the big square and the blocks below it. Its own background is only there without a wallpaper. */
+    private static final int BLOCKS = 16;
 
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private Sounds sounds;
@@ -108,13 +110,15 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
 
     /** What is behind the menu: the wallpaper of the user, something from the graphics chip, or nothing. */
     private void showBehind() {
-        // Only these three are open enough for a wallpaper, in the others the background is a part of the menu
-        boolean open = style == 0 || style == ROW || style == SHELF;
+        // Only these four are open enough for a wallpaper, in the others the background is a part of the menu
+        boolean open = style == 0 || style == ROW || style == SHELF || style == BLOCKS;
         showWave(!backdrop.show(open ? Backdrop.Wish.read(getExternalFilesDir(null)) : null, style == SHELF && colour == 1));
     }
 
     /** Only four styles have something from the graphics chip behind them. Hidden, it does no work. */
     private void showWave(boolean show) {
+        menu.alone = show;
+        menu.invalidate();
         wave.setLook(style == ROW ? Sky.ON_BANDS : style == ORB ? Sky.ON_ORB : style == SHELF ? Sky.ON_FOLDS : Sky.ON_SILK, style == 0 || style == SHELF ? colour : 0);
         wave.setVisibility(show && (style == 0 || style == ROW || style == ORB || style == SHELF) ? View.VISIBLE : View.GONE);
     }
@@ -144,6 +148,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
             case 13: menu = new GlassMenu(this, this::open, sounds::move); break;
             case 14: menu = new FlatMenu(this, this::open, sounds::move, colour); break;
             case 15: menu = new WaterMenu(this, this::open, sounds::move); break;
+            case BLOCKS: menu = new BlockMenu(this, this::open, sounds::move, colour); break;
             default: menu = new CrossMenu(this, this::open, sounds::move, colour);
         }
         showBehind();

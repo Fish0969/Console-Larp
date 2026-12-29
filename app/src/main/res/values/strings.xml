@@ -118,7 +118,7 @@
     <string name="trophy_collector">Collector</string>
     <string name="trophy_collector_about">Have 25 apps installed.</string>
     <string name="trophy_styles">Time Traveller</string>
-    <string name="trophy_styles_about">Try all 16 menu styles.</string>
+    <string name="trophy_styles_about">Try all 17 menu styles.</string>
     <string name="trophy_busy">Busy Thumbs</string>
     <string name="trophy_busy_about">Open apps 100 times.</string>
     <string name="trophy_friend">Old Friend</string>
@@ -182,6 +182,9 @@
     <string name="pins">Pins</string>
     <string name="my_apps">My games &amp; apps</string>
     <string name="this_tv">This TV</string>
+    <!-- The menu with the blocks -->
+    <string name="hold_options">Hold for options</string>
+    <string name="all_storage">All storage</string>
     <!-- The menu with the water -->
     <string name="play">Play</string>
     <string name="file">File</string>

@@ -250,7 +250,7 @@ final class ShelfMenu extends ScoreMenu {
         return line == BARS ? BAR_HIGH : line == HUB ? HUB_HIGH : TILE;
     }
 
-    private static Facts.Trophy next(List<Facts.Trophy> trophies) {
+    static Facts.Trophy next(List<Facts.Trophy> trophies) {
         Facts.Trophy next = null;
         for (Facts.Trophy trophy : trophies) if (trophy.earned == 0 && (next == null || trophy.progress > next.progress)) next = trophy;
         return next;
@@ -883,7 +883,7 @@ final class ShelfMenu extends ScoreMenu {
     }
 
     /** Dark at the lower edge, so that white words can be read on every picture. */
-    private static Bitmap drawShade() {
+    static Bitmap drawShade() {
         Bitmap bitmap = Bitmap.createBitmap(8, 64, Bitmap.Config.ARGB_8888);
         cover(new Canvas(bitmap), 8, 64, new LinearGradient(0, 0, 0, 64, new int[]{0, 0, 0xD9000000}, new float[]{0, 0.4f, 1}, Shader.TileMode.CLAMP), null);
         return bitmap;

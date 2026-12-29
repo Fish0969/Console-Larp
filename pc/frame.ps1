@@ -1,4 +1,4 @@
-# Takes one picture out of a film, for the preview of a wallpaper. Windows can do this itself, nothing has to be installed.
+# Takes one picture out of a film, for a wallpaper. Windows can do this itself, nothing has to be installed.
 param([string]$Film, [string]$Picture)
 Add-Type -AssemblyName PresentationCore, WindowsBase
 $player = New-Object System.Windows.Media.MediaPlayer
@@ -21,7 +21,7 @@ if ($player.NaturalVideoWidth -eq 0) { exit 1 }
 $player.Position = [TimeSpan]::FromSeconds(1)
 Wait-Player 700
 
-$wide = 1280
+$wide = 1920
 $high = [int]($wide * $player.NaturalVideoHeight / $player.NaturalVideoWidth)
 $drawing = New-Object System.Windows.Media.DrawingVisual
 $canvas = $drawing.RenderOpen()

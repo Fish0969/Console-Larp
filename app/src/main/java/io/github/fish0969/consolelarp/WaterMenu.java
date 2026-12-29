@@ -17,6 +17,7 @@ import android.net.Uri;
 import android.provider.Settings;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -76,6 +77,8 @@ final class WaterMenu extends Menu {
     /** The first row of the settings and of the files, and where they are now. */
     private final int[] firstRow = new int[5];
     private final float[] scroll = new float[5];
+    /** How much every one of the four icons is chosen. Each on its own, because the way from one row to the other is not over a third icon. */
+    private final float[] lit = {1, 0, 0, 0};
 
     WaterMenu(Context context, Consumer<Apps.Item> open, Runnable moved) {
         super(context, open, moved);
@@ -184,7 +187,8 @@ final class WaterMenu extends Menu {
     boolean back() {
         if (lines.isEmpty() || line == MAIN) return false;
         place[MAIN] = line - 1;
-        placePosition[MAIN] = place[MAIN];
+        Arrays.fill(lit, 0);
+        lit[place[MAIN]] = 1;
         line = MAIN;
         changed();
         return true;
@@ -202,6 +206,11 @@ final class WaterMenu extends Menu {
         float goal = line == MAIN ? 0 : 1;
         way = goal == 0 ? Math.max(0, way - seconds / TURN) : Math.min(1, way + seconds / TURN);
         moving |= way != goal;
+        for (int i = 0; i < lit.length; i++) {
+            float light = place[MAIN] == i ? 1 : 0;
+            lit[i] = Motion.approach(lit[i], light, seconds);
+            moving |= lit[i] != light;
+        }
         aim();
         for (int i = 0; i < 5; i++) {
             scroll[i] = Motion.approach(scroll[i], firstRow[i], seconds);
@@ -282,8 +291,7 @@ final class WaterMenu extends Menu {
         write(canvas, valueOf(Settings.ACTION_DATE_SETTINGS), width / 2 + 620 * spread, 78, 48, 0xFF141414, Paint.Align.RIGHT);
         text.setShadowLayer(3, 3, 3, 0x90101830);
         for (int i = 0; i < 4; i++) {
-            float chosen = Math.max(0, 1 - Math.abs(i - placePosition[MAIN])), x = width / 2 + ICONS_AT[i][0] * spread, y = ICONS_AT[i][1];
-            if (place[MAIN] != i) chosen = Math.min(chosen, 0.5f);
+            float chosen = lit[i], x = width / 2 + ICONS_AT[i][0] * spread, y = ICONS_AT[i][1];
             // The chosen one swings, as if it was hanging in the air
             float swing = (float) Math.sin(seconds * 2.6);
             canvas.save();

@@ -422,7 +422,7 @@ final class BladeMenu extends ScoreMenu {
         text.setTextAlign(Paint.Align.LEFT);
         drawWhite(canvas, page.title, TITLE_X, TITLE_Y, TITLE_SIZE);
         if (page.kind != Apps.HOME) drawWhite(canvas, clock(), TITLE_X, HINT_Y, NAME_SIZE);
-        drawHint(canvas, pageWide - 53, R.string.select, "A", ball);
+        drawHint(canvas, pageWide - 53, R.string.select, ball);
         float narrow = pageWide / PAGE_WIDE;
         if (page.kind == Apps.HOME) drawBox(canvas, BOX_X, BOX_RIGHT * narrow);
         float left = ABOUT_X * narrow, right = pageWide - 30;
@@ -441,16 +441,14 @@ final class BladeMenu extends ScoreMenu {
     }
 
     /** What a button does. x is the middle of its ball. */
-    private void drawHint(Canvas canvas, float x, int words, String letter, Bitmap ball) {
+    private void drawHint(Canvas canvas, float x, int words, Bitmap ball) {
         fill(Color.WHITE);
-        drawInto(canvas, ball, x - 32, HINT_Y - 46, x + 32, HINT_Y + 18);
+        drawInto(canvas, ball, x - 38, HINT_Y - 52, x + 38, HINT_Y + 24);
         text.setTextAlign(Paint.Align.RIGHT);
-        drawWhite(canvas, getContext().getString(words), x - 32, HINT_Y, NAME_SIZE);
-        text.setTextAlign(Paint.Align.CENTER);
+        drawWhite(canvas, getContext().getString(words), x - 40, HINT_Y, NAME_SIZE);
         text.setTypeface(semibold);
-        text.setTextSize(34);
-        text.setColor(0xE0102A10);
-        canvas.drawText(letter, x, HINT_Y - 2, text);
+        drawKey(canvas, ball == redBall, x, HINT_Y - 12, 28, 0x80001000);
+        drawKey(canvas, ball == redBall, x, HINT_Y - 14, 28, Color.WHITE);
         text.setTypeface(normal);
         text.setTextAlign(Paint.Align.LEFT);
     }
@@ -551,7 +549,7 @@ final class BladeMenu extends ScoreMenu {
         drawWhite(canvas, card.name, TITLE_X, TITLE_Y, TITLE_SIZE);
         drawWhite(canvas, level, TITLE_X, GOALS_Y - 46, NAME_SIZE);
         drawWhite(canvas, clock(), TITLE_X, HINT_Y, NAME_SIZE);
-        drawHint(canvas, right - 32, R.string.back, "B", redBall);
+        drawHint(canvas, right - 32, R.string.back, redBall);
         text.setTextAlign(Paint.Align.RIGHT);
         drawWhite(canvas, score, right - 60, GOALS_Y - 46, NAME_SIZE);
         drawIcon(canvas, R.drawable.line_trophy, right - 26, GOALS_Y - 60, 44, WHITE);
@@ -1133,16 +1131,17 @@ final class BladeMenu extends ScoreMenu {
 
     /** A glass ball for the button. */
     private static Bitmap drawBall(int colour) {
-        Bitmap bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        Bitmap bitmap = Bitmap.createBitmap(76, 76, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG);
-        brush.setShader(new RadialGradient(33, 34, 30, new int[]{0x90000000, 0x90000000, 0}, new float[]{0, 0.8f, 1}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(33, 34, 30, brush);
-        brush.setShader(new RadialGradient(32, 40, 28, new int[]{blend(colour, Color.WHITE, 0.35f), colour, blend(colour, Color.BLACK, 0.45f)},
+        brush.setShader(new RadialGradient(39, 40, 36, new int[]{0x90000000, 0x90000000, 0}, new float[]{0, 0.8f, 1}, Shader.TileMode.CLAMP));
+        canvas.drawCircle(39, 40, 36, brush);
+        brush.setShader(new RadialGradient(38, 48, 36, new int[]{colour, blend(colour, Color.BLACK, 0.12f), blend(colour, Color.BLACK, 0.5f)},
                 new float[]{0, 0.55f, 1}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(32, 32, 25, brush);
-        brush.setShader(new LinearGradient(0, 8, 0, 30, 0xB0FFFFFF, 0x10FFFFFF, Shader.TileMode.CLAMP));
-        canvas.drawOval(15, 9, 49, 30, brush);
+        canvas.drawCircle(38, 38, 30, brush);
+        // Only a narrow light at the upper edge, so the letters are easy to read
+        brush.setShader(new LinearGradient(0, 10, 0, 24, 0xA0FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+        canvas.drawOval(20, 10, 56, 26, brush);
         return bitmap;
     }
 }

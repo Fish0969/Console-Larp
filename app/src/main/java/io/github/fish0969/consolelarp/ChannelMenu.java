@@ -94,7 +94,7 @@ final class ChannelMenu extends ScoreMenu {
 
     private final Typeface bold;
     private final Bitmap room = drawRoom(), shadow = drawShadow(), gloss = drawGloss(), user, person, cup;
-    private final Bitmap ball = drawBall(0xFF5A8812, 0xFFB8DC3C), redBall = drawBall(0xFF9A2A1C, 0xFFF08A5C);
+    private final Bitmap ball = drawBall(0xFF3F7F12, 0xFF76B82A), redBall = drawBall(0xFF9A2A1C, 0xFFD8553A);
     private final Bitmap[] faces = {drawFace(0.48f, 3), drawFace(0.66f, 8), drawFace(0.12f, 21)};
 
     /** The list of names goes round endlessly, so this counts on and on: 7 can be the same channel as 0. */
@@ -180,9 +180,7 @@ final class ChannelMenu extends ScoreMenu {
         for (Facts.Trophy trophy : facts.earned()) if (sayings.size() == 1) sayings.add(say(R.string.unlocked, trophy.name));
         if (!news.isEmpty()) sayings.add(say(facts.app(news.get(0).id).installed == facts.app(news.get(0).id).updated
                 ? R.string.installed : R.string.updated, news.get(0).name));
-        for (Facts.Controller controller : facts.controllers) {
-            if (controller.battery >= 0) sayings.add(getContext().getString(R.string.battery, controller.battery));
-        }
+        if (facts.battery >= 0) sayings.add(getContext().getString(R.string.remote_battery, getContext().getString(R.string.remote), facts.battery));
         text.setTypeface(normal);
         text.setTextSize(FACT_SIZE);
         sayings.replaceAll(words -> shorten(words, WIDE - BUBBLE_X - 70));
@@ -589,16 +587,14 @@ final class ChannelMenu extends ScoreMenu {
         drawIcon(canvas, R.drawable.line_trophy, width - 274, 169, 36, NAME);
 
         fill(Color.WHITE);
-        drawInto(canvas, inside ? redBall : ball, 146, 955, 190, 999);
-        text.setTextAlign(Paint.Align.CENTER);
+        drawInto(canvas, inside ? redBall : ball, 134, 938, 210, 1014);
         text.setTypeface(bold);
-        text.setTextSize(25);
-        text.setColor(inside ? 0xFF3A0A04 : 0xFF1C2E04);
-        canvas.drawText(inside ? "B" : "A", 168, 985, text);
+        drawKey(canvas, inside, 172, 978, 28, 0x80142404);
+        drawKey(canvas, inside, 172, 976, 28, Color.WHITE);
         text.setTypeface(normal);
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(30);
-        shadowText(canvas, getContext().getString(inside ? R.string.back : R.string.select), 198, 988, HINT, 1);
+        shadowText(canvas, getContext().getString(inside ? R.string.back : R.string.select), 216, 987, HINT, 1);
     }
 
     // ---- Coming and going ----
@@ -843,14 +839,15 @@ final class ChannelMenu extends ScoreMenu {
 
     /** The round button beside the hint. */
     private static Bitmap drawBall(int colour, int bright) {
-        Bitmap bitmap = Bitmap.createBitmap(66, 66, Bitmap.Config.ARGB_8888);
+        Bitmap bitmap = Bitmap.createBitmap(76, 76, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        light(canvas, paint, 33, 35, 33, 31, 0xA0203008);
+        light(canvas, paint, 38, 41, 38, 35, 0xA0101808);
         paint.setColor(colour);
-        canvas.drawCircle(33, 33, 26, paint);
-        light(canvas, paint, 33, 46, 26, 22, bright);
-        light(canvas, paint, 33, 18, 22, 13, 0xE0F4FFC8);
+        canvas.drawCircle(38, 38, 29, paint);
+        light(canvas, paint, 38, 50, 27, 21, bright);
+        // Only a narrow light at the upper edge, so the letters are easy to read
+        light(canvas, paint, 38, 16, 17, 6, 0xB0FFFFFF);
         return bitmap;
     }
 

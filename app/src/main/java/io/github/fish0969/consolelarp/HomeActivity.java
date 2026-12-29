@@ -141,7 +141,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
     @Override
     public void onInputDeviceAdded(int id) {
         InputDevice device = InputDevice.getDevice(id);
-        if (Tv.isController(device)) menu.tell(R.drawable.line_controller, device.getName(), getString(R.string.connected));
+        if (Tv.isRemote(device)) menu.tell(R.drawable.line_remote, device.getName(), getString(R.string.connected));
     }
 
     @Override

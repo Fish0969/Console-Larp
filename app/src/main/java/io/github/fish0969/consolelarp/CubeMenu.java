@@ -30,9 +30,9 @@ import java.util.Random;
 import java.util.function.Consumer;
 
 /**
- * A black screen with a ring of small lights beside two words. Behind the first one is a grey room, where the apps
- * are solid blocks and the chosen one turns in a soft light. Behind the second one is the list of the settings,
- * with what is set now at the right, and a clock of glass bars.
+ * A black screen with a ring of small lights beside a list of words, one for every kind of apps. Behind them is a grey
+ * room, where the apps are solid blocks and the chosen one turns in a soft light. Behind the last word is the list of
+ * the settings, with what is set now at the right, and a clock of glass bars.
  */
 final class CubeMenu extends Menu {
 
@@ -41,7 +41,7 @@ final class CubeMenu extends Menu {
     private static final int TITLE = 0xFFBEBEBC, TITLE_EDGE = 0xA0303030, NAME = 0xFFEAEA1E, NAME_EDGE = 0x90202008;
     private static final int HINT = 0xFFD0D0D0, DISC = 0xFF2B2B2E, OK = 0xFFA3A6EE, BACK = 0xFFE07474, TRAIL = 0xFF4A50C0;
     // The first page, measured from the middle of the screen
-    private static final float RING_X = -124, RING = 180, LIGHT = 64, LIST_X = 269, LIST_Y = 533, WORD_SIZE = 70, WORD_GAP = 77;
+    private static final float RING_X = -300, RING = 180, LIGHT = 64, LIST_X = 285, LIST_Y = 533, WORD_SIZE = 70, WORD_GAP = 77;
     private static final int LIGHTS = 7, PLACES = 8; // one place in the ring stays empty
     // The room between the two black bars
     private static final float TOP = 135, BOTTOM = 944, SIDE = 90, TITLE_Y = 189, SMALL_Y = 243;
@@ -67,19 +67,18 @@ final class CubeMenu extends Menu {
     private static final float FLY = 5;
 
     /** The order of the lists of apps, by the numbers in Apps. */
-    private static final int[] ORDER = {Apps.VIDEO, Apps.GAMES, Apps.MUSIC, Apps.PHOTOS, Apps.APPS};
+    private static final int[] ORDER = {Apps.HOME, Apps.VIDEO,Apps.GAMES, Apps.MUSIC, Apps.PHOTOS, Apps.APPS};
 
     /** The corners of the room: top left, top right, bottom left, bottom right. */
     private static final int[] ROOM = {0xFF919191, 0xFF38382F, 0xFF6A6A6A, 0xFF1D1D15};
 
-    /** The two words on the first page. The first one is missing when there are no apps. */
-    private final List<String> words = new ArrayList<>();
-    /** The names of the lists. */
+    /** The names of the lists, which are the words on the first page. */
     private final List<String> names = new ArrayList<>();
     private final Map<Apps.Item, Bitmap> colours = new HashMap<>();
-    /** The list with the settings is the last one. The other is the list of apps that was used last. */
-    private int system, browsed;
-    private float wordPosition;
+    /** The icons of the settings pages, by their id. */
+    private final Map<String, Integer> pages = loadPageIcons();
+    /** The list with the settings is the last one. */
+    private int system;
     /** What is set now, for every page in the list of the settings, or null. And how late it was then. */
     private final List<String> values = new ArrayList<>();
     private String valuesFrom;
@@ -143,33 +142,30 @@ final class CubeMenu extends Menu {
     void setColumns(List<Apps.Column> columns, String stayOn) {
         if (columns.isEmpty()) return;
         List<List<Apps.Item>> kinds = Apps.byKind(columns), loaded = new ArrayList<>();
-        words.clear();
         names.clear();
         colours.clear();
+        // Apps first, the settings pages of the home list after them
+        kinds.get(Apps.HOME).sort(Comparator.comparing(item -> item.about != null));
         for (int kind : ORDER) {
             List<Apps.Item> items = kinds.get(kind);
             if (items.isEmpty()) continue;
             loaded.add(items);
             names.add(getContext().getString(Apps.NAMES[kind]));
-            for (Apps.Item item : items) colours.put(item, coloursOf(item.picture.bitmap));
+            for (Apps.Item item : items) {
+                if (item.about == null) colours.computeIfAbsent(item, app -> coloursOf(app.picture.bitmap));
+            }
         }
-        if (!loaded.isEmpty()) words.add(getContext().getString(R.string.browser));
         system = loaded.size();
-        List<Apps.Item> settings = new ArrayList<>(kinds.get(Apps.HOME));
-        settings.removeIf(item -> item.about == null);
-        settings.addAll(kinds.get(Apps.SETTINGS));
+        List<Apps.Item> settings = kinds.get(Apps.SETTINGS);
         if (!settings.isEmpty()) {
             // The clock is the first one, then all that have something to tell
             settings.sort(Comparator.comparing(page -> page.id.equals(Settings.ACTION_DATE_SETTINGS) ? 0 : valueOf(page.id) != null ? 1 : 2));
             loaded.add(settings);
             names.add(getContext().getString(R.string.system_configuration));
-            words.add(getContext().getString(R.string.system_configuration));
         }
         valuesFrom = null;
         free = facts.space == 0 ? null : getContext().getString(R.string.free, Facts.size(facts.free));
         setLines(loaded, 0, stayOn);
-        if (line < system) browsed = line;
-        else if (browsed >= system) browsed = 0;
         grown = new float[loaded.size()][];
         for (int i = 0; i < grown.length; i++) grown[i] = new float[loaded.get(i).size()];
         // When the app is gone, this is another list than before
@@ -236,7 +232,7 @@ final class CubeMenu extends Menu {
         if (lines.isEmpty()) return;
         if (!inside) {
             if (x > 0) enter(true);
-            else if (y != 0) choose(y > 0 ? system : browsed);
+            else move(y, 0);
             return;
         }
         if (line == system) {
@@ -248,14 +244,6 @@ final class CubeMenu extends Menu {
         if (x < 0 && here % inRow == 0) enter(false);
         else if (y != 0 && (row + y < 0 || row + y >= rows(line))) goOn(y, here % inRow);
         else if (x <= 0 || here % inRow < inRow - 1) move(0, x + y * inRow);
-    }
-
-    /** The first page has two words: the list of apps that was used last, and the settings. */
-    private void choose(int list) {
-        if (list == line || list >= lines.size() || lines.get(list).isEmpty()) return;
-        if (line < system) browsed = line;
-        line = list;
-        changed();
     }
 
     /** Below the last row comes the next list, and above the first row the one before. */
@@ -293,7 +281,7 @@ final class CubeMenu extends Menu {
 
     @Override
     String spoken() {
-        if (!inside) return words.get(word());
+        if (!inside) return names.get(line);
         if (line == system && clock() != valuesFrom) tellValues();
         String value = line == system ? values.get(place[line]) : null;
         return value == null ? super.spoken() : super.spoken() + ", " + value;
@@ -304,19 +292,13 @@ final class CubeMenu extends Menu {
         return names.get(line);
     }
 
-    /** Which word of the first page is chosen. */
-    private int word() {
-        return line == system ? words.size() - 1 : 0;
-    }
-
     // ---- Drawing ----
 
     @Override
     boolean animate(float seconds) {
         boolean moving = super.animate(seconds);
         depth = Motion.approach(depth, inside ? 1 : 0, seconds * 0.6f);
-        wordPosition = Motion.approach(wordPosition, lines.isEmpty() ? 0 : word(), seconds);
-        moving |= depth != (inside ? 1 : 0) || wordPosition != word();
+        moving |= depth != (inside ? 1 : 0);
         if (!inside) return moving;
         if (line == system) {
             firstSetting = Motion.firstSeen(firstSetting, place[line], SYSTEM_ROWS);
@@ -410,10 +392,14 @@ final class CubeMenu extends Menu {
         return (float) (-55 + 40 * Math.sin(seconds * 0.27));
     }
 
+    /** The chosen word is always at the same height, and the others get darker further away. */
     private void drawWords(Canvas canvas, float x) {
         text.setTextSize(WORD_SIZE);
         text.setTextAlign(Paint.Align.CENTER);
-        for (int i = 0; i < words.size(); i++) drawWord(canvas, words.get(i), x, LIST_Y + i * WORD_GAP, close(i, wordPosition), 1);
+        for (int i = 0; i < names.size(); i++) {
+            float away = i - linePosition, alpha = 1 - 0.19f * Math.abs(away);
+            if (alpha > 0) drawWord(canvas, names.get(i), x, LIST_Y + away * WORD_GAP, close(i, linePosition), alpha);
+        }
     }
 
     /** @param chosen from 0 for a grey word to 1 for a blue one in its own light */
@@ -593,7 +579,7 @@ final class CubeMenu extends Menu {
      * @param dark   from 0 to 1, for a block that is still far away
      */
     private void drawBlock(Canvas canvas, Apps.Item item, float turned, float above, float dark) {
-        boolean flat = item != null && isBanner(item.picture.bitmap);
+        boolean flat = item != null && item.about == null && isBanner(item.picture.bitmap);
         float high = flat ? HIGH * 0.84f : HIGH;
         float wide = flat ? high * item.picture.bitmap.getWidth() / item.picture.bitmap.getHeight() : high;
         float deep = flat ? FLAT : high;
@@ -619,8 +605,11 @@ final class CubeMenu extends Menu {
         // A bit bigger, so that no line is seen between two faces
         float right = wide / 2 + 0.6f, bottom = high / 2 + 0.6f;
         fill(Color.WHITE);
-        drawInto(canvas, item == null ? glass : colours.get(item), -right, -bottom, right, bottom);
-        if (item != null && full) drawInto(canvas, item.picture.bitmap, -right, -bottom, right, bottom);
+        // Settings pages are blocks of glass with their icon
+        boolean app = item != null && item.about == null;
+        drawInto(canvas, app ? colours.get(item) : glass, -right, -bottom, right, bottom);
+        if (app && full) drawInto(canvas, item.picture.bitmap, -right, -bottom, right, bottom);
+        else if (item != null && !app) drawIcon(canvas, pages.get(item.id), 0, 0, high * 0.6f, 0xFFEAF4FF);
         fill(fade(Color.BLACK, shade));
         canvas.drawRect(-right, -bottom, right, bottom, paint);
         canvas.restore();
@@ -675,9 +664,10 @@ final class CubeMenu extends Menu {
         written = chosen();
         writtenWidth = width;
         Facts.App app = facts.app(written.id);
-        about[0] = app.size == 0 ? "" : Facts.size(app.size);
-        about[1] = getContext().getString(R.string.last_opened) + ": " + ago(app.last);
-        about[2] = getContext().getString(R.string.times_opened) + ": " + app.opened;
+        boolean page = written.about != null;
+        about[0] = page ? written.about : app.size == 0 ? "" : Facts.size(app.size);
+        about[1] = page ? "" : getContext().getString(R.string.last_opened) + ": " + ago(app.last);
+        about[2] = page ? "" : getContext().getString(R.string.times_opened) + ": " + app.opened;
         float wide = width - 2 * SIDE - 520;
         text.setTextSize(NAME_SIZE);
         int end = written.name.length();
@@ -690,10 +680,7 @@ final class CubeMenu extends Menu {
     private void drawHints(Canvas canvas, float x) {
         fill(DISC);
         canvas.drawCircle(x - 237, HINT_Y - 17, 30, paint);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(27);
-        text.setColor(OK);
-        canvas.drawText(getContext().getString(R.string.ok), x - 236, HINT_Y - 7, text);
+        drawKey(canvas, false, x - 236, HINT_Y - 17, 27, OK);
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(HINT_SIZE);
         text.setColor(HINT);
@@ -703,10 +690,7 @@ final class CubeMenu extends Menu {
 
         fill(fade(DISC, depth));
         canvas.drawCircle(x + 63, HINT_Y - 17, 30, paint);
-        stroke(fade(BACK, depth), 4);
-        canvas.drawLine(x + 49, HINT_Y - 17, x + 78, HINT_Y - 17, paint);
-        canvas.drawLine(x + 49, HINT_Y - 17, x + 60, HINT_Y - 28, paint);
-        canvas.drawLine(x + 49, HINT_Y - 17, x + 60, HINT_Y - 6, paint);
+        drawKey(canvas, true, x + 63, HINT_Y - 17, 27, fade(BACK, depth));
         text.setColor(fade(HINT, depth));
         canvas.drawText(getContext().getString(R.string.back), x + 112, HINT_Y, text);
     }

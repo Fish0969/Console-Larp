@@ -164,8 +164,8 @@ final class CoverMenu extends Menu {
             loadIcon((int) button[1]);
         }
         for (int icon : new int[]{R.drawable.line_trophy, R.drawable.line_crown, R.drawable.line_drive, R.drawable.line_news, R.drawable.line_offline,
-                R.drawable.line_wired, R.drawable.line_gallery, R.drawable.line_clock, R.drawable.line_download, R.drawable.line_battery,
-                R.drawable.icon_games, R.drawable.line_library}) loadIcon(icon);
+                R.drawable.line_wired, R.drawable.line_gallery, R.drawable.line_clock, R.drawable.line_download,
+                R.drawable.line_library}) loadIcon(icon);
         welcomeTile = drawOwnTile(-1);
         libraryTile = drawOwnTile(R.drawable.line_library);
     }
@@ -393,11 +393,9 @@ final class CoverMenu extends Menu {
             all.add(newsCard());
         }
 
-        boolean found = !facts.controllers.isEmpty();
-        Facts.Controller controller = found ? facts.controllers.get(0) : null;
-        Card pad = add(all, PAD, R.drawable.icon_games, page(Settings.ACTION_BLUETOOTH_SETTINGS), "");
-        if (!found) tell(pad, say(R.string.controller), say(R.string.controllers_none), wide - 130);
-        else tell(pad, controller.name, controller.battery < 0 ? say(R.string.connected) : say(R.string.battery, controller.battery), wide - 130);
+        Card pad = add(all, PAD, R.drawable.line_remote, page(Settings.ACTION_BLUETOOTH_SETTINGS), "");
+        tell(pad, facts.remote == null ? say(R.string.remote) : facts.remote,
+                facts.battery < 0 ? say(R.string.connected) : say(R.string.battery, facts.battery), wide - 130);
 
         Apps.Item store = items.get(Apps.STORE), gallery = null;
         Card shop = add(all, NAME, R.drawable.line_store, store, say(R.string.store));
@@ -1087,19 +1085,14 @@ final class CoverMenu extends Menu {
         if (apps > 0) plate(canvas, x, y, x + Math.max(13, (end - x) * apps), y + 13, 6.5f, BAR_BLUE);
     }
 
-    /** The controller in a green ring, which is as long as its battery is full. */
+    /** The remote control in a green ring, which is as long as its battery is full. */
     private void drawPad(Canvas canvas, Card card, float left, float top) {
-        boolean there = !facts.controllers.isEmpty();
-        int battery = there ? facts.controllers.get(0).battery : -1;
         float x = left + 80, y = top + 75;
-        stroke(in(there ? fade(GREEN, 0.25f) : EMPTY_BAR, 1), 6);
+        stroke(in(fade(GREEN, 0.25f), 1), 6);
         canvas.drawCircle(x, y, 53, paint);
-        if (there) {
-            stroke(in(GREEN, 1), 6);
-            canvas.drawArc(x - 53, y - 53, x + 53, y + 53, -90, battery < 0 ? 360 : 3.6f * battery, false, paint);
-        }
-        drawIcon(canvas, card.icon, x, battery < 0 ? y : y - 10, 54, in(there ? WHITE : GREY, 1));
-        if (battery >= 0) drawIcon(canvas, R.drawable.line_battery, x, y + 27, 26, in(WHITE, 1));
+        stroke(in(GREEN, 1), 6);
+        canvas.drawArc(x - 53, y - 53, x + 53, y + 53, -90, facts.battery < 0 ? 360 : 3.6f * facts.battery, false, paint);
+        drawIcon(canvas, card.icon, x, y, 66, in(WHITE, 1));
         write(canvas, card.first, left + 156, top + 70, 34, bold, WHITE);
         write(canvas, card.second, left + 156, top + 108, 27, plain, GREY);
     }

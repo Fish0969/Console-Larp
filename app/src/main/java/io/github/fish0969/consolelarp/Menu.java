@@ -472,6 +472,22 @@ abstract class Menu extends View {
         if (banner) drawInto(canvas, back, left, top, right, bottom);
     }
 
+    /** What is on the buttons of a remote control: OK, or the arrow of Back. x and y are the middle. */
+    final void drawKey(Canvas canvas, boolean back, float x, float y, float size, int colour) {
+        if (back) {
+            float half = size * 0.52f, head = size * 0.4f;
+            stroke(colour, size * 0.15f);
+            canvas.drawLine(x - half, y, x + half, y, paint);
+            canvas.drawLine(x - half, y, x - half + head, y - head, paint);
+            canvas.drawLine(x - half, y, x - half + head, y + head, paint);
+            return;
+        }
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setTextSize(size);
+        text.setColor(colour);
+        canvas.drawText(getContext().getString(R.string.ok), x, y + size * 0.36f, text);
+    }
+
     /** x and y are the middle. */
     final void drawIcon(Canvas canvas, int icon, float x, float y, float size, int colour) {
         fill(colour);

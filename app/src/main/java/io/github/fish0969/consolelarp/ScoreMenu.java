@@ -150,9 +150,8 @@ abstract class ScoreMenu extends Menu {
             case Settings.ACTION_WIFI_SETTINGS:
                 return getContext().getString(!facts.online ? R.string.offline : facts.cable ? R.string.cable : R.string.connected);
             case Settings.ACTION_BLUETOOTH_SETTINGS:
-                if (facts.controllers.isEmpty()) return getContext().getString(R.string.controllers_none);
-                Facts.Controller first = facts.controllers.get(0);
-                return first.battery < 0 ? first.name : getContext().getString(R.string.controller_battery, first.name, first.battery);
+                if (facts.remote == null) return item.about;
+                return facts.battery < 0 ? facts.remote : getContext().getString(R.string.remote_battery, facts.remote, facts.battery);
             default:
                 return item.about;
         }

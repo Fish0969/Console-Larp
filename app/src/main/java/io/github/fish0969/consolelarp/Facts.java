@@ -28,7 +28,10 @@ final class Facts {
     /** The storage in bytes, 0 when the TV does not say it. */
     long free, space;
     boolean online, cable;
-    final List<Controller> controllers = new ArrayList<>();
+    /** The name of the remote control, or null when the TV does not know it, like every infrared one. */
+    String remote;
+    /** How full its battery is, from 0 to 100, or -1 when the TV does not say it. */
+    int battery = -1;
     /** What was installed or updated lately, the newest first. */
     final List<News> news = new ArrayList<>();
     /** By the id of the app. */
@@ -40,12 +43,6 @@ final class Facts {
     /** How often something was opened, on how many days, and how many styles were tried. */
     int opened, days, styles;
     boolean early, night;
-
-    static final class Controller {
-        String name;
-        /** From 0 to 100, or -1 when the TV does not say it. */
-        int battery = -1;
-    }
 
     static final class News {
         String id;

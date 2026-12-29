@@ -9,6 +9,7 @@ import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Environment;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 
 import java.io.File;
 import java.util.Calendar;
@@ -46,14 +47,13 @@ final class Tv {
 
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice device = InputDevice.getDevice(id);
-            if (!isController(device)) continue;
-            Facts.Controller controller = new Facts.Controller();
-            controller.name = device.getName();
+            // One that tells its battery is better than one that does not
+            if (!isRemote(device) || facts.battery >= 0) continue;
+            facts.remote = device.getName();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && device.getBatteryState().isPresent()) {
                 float full = device.getBatteryState().getCapacity();
-                if (full >= 0) controller.battery = Math.round(full * 100);
+                if (full >= 0) facts.battery = Math.round(full * 100);
             }
-            facts.controllers.add(controller);
         }
 
         SharedPreferences saved = saved(context);
@@ -146,11 +146,12 @@ final class Tv {
         saved.edit().putInt("styles", saved.getInt("styles", 0) | 1 << style).apply();
     }
 
-    /** Something to play with, not the remote control. */
-    static boolean isController(InputDevice device) {
-        if (device == null || device.isVirtual()) return false;
-        // Buttons alone are not enough: Google TV has a hidden device for its search that has them too
-        return (device.getSources() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+    /** What the TV is controlled with over Bluetooth or USB: it has arrows, but it is nothing to play with. */
+    static boolean isRemote(InputDevice device) {
+        // Hidden devices of the TV have arrows too, only isExternal knows the difference
+        return device != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && device.isExternal()
+                && device.hasKeys(KeyEvent.KEYCODE_DPAD_DOWN)[0]
+                && (device.getSources() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK;
     }
 
     private static SharedPreferences saved(Context context) {

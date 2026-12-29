@@ -1,13 +1,13 @@
 package io.github.fish0969.consolelarp;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.PorterDuff;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -38,9 +38,12 @@ final class CoverArt {
 
     /** How big the pictures are that are stretched over the screen. */
     private static final int WIDE = 384, HIGH = 216;
-    private static final int SOLID = 360;
+    private static final int SOLID = 480;
 
-    /** What belongs to one app: its colours for the whole screen, and its picture with soft edges. */
+    /** The picture of an app: how high it is, and how round its corners are. */
+    private static final int CARD = 400, ROUND = 22;
+
+    /** What belongs to one app: its colours for the whole screen, and its picture as a card. */
     static final class Look {
         private final Bitmap colours, picture;
 
@@ -54,8 +57,8 @@ final class CoverArt {
     final Bitmap glow = drawGlow().extractAlpha();
     private final Bitmap silk = drawSilk(), shade = drawShade();
     private final Bitmap[] solids = {
-            drawSolid(1, 1, 1, 0, 0.42f, 62, 0xFF3A5CC8, 0xFFDCE6FF), drawSolid(1, 1, 0.5f, 38, 0.6f, 58, 0xFF1C2F86, 0xFF5E86F2),
-            drawSolid(1, 1, 0.5f, 24, 0.5f, 74, 0xFF101C5C, 0xFF3560E6), drawPill(), drawRing()
+            drawSolid(1, 0, 0.42f, 0.18f, 0xFF4E78F0, 0xFFB4C8FF), drawSolid(0.62f, 38, 0.6f, 0.18f, 0xFF2A4AC8, 0xFF5E86F2),
+            drawSolid(0.62f, 24, 0.5f, 0.22f, 0xFF1C36A4, 0xFF3F6BEE), drawPill(), drawRing()
     };
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF box = new RectF();
@@ -93,8 +96,6 @@ final class CoverArt {
         float x = wave(time, 41, 0), y = wave(time, 29, 1);
         if (seen < 1) drawColours(canvas, before, width, x, y, 1);
         drawColours(canvas, look, width, x, y, soft(seen));
-        if (seen < 0.5f) drawPicture(canvas, before, width, time, left, clear * (1 - 2 * seen));
-        else drawPicture(canvas, look, width, time, left, clear * (2 * seen - 1));
 
         // Two sheets of silk that pass each other, so the light is never twice the same
         see(1 - 0.35f * floating);
@@ -106,6 +107,9 @@ final class CoverArt {
         drawDust(canvas, width, time);
         see(1 - 0.4f * floating);
         put(canvas, shade, 0, 0, width, 1080);
+        // Over everything, so the colours of the app stay as they are
+        if (seen < 0.5f) drawPicture(canvas, before, width, time, left, clear * (1 - 2 * seen));
+        else drawPicture(canvas, look, width, time, left, clear * (2 * seen - 1));
     }
 
     private void drawColours(Canvas canvas, Look one, float width, float x, float y, float alpha) {
@@ -113,14 +117,16 @@ final class CoverArt {
         put(canvas, one.colours, -60 + 60 * x, -40 + 40 * y, width + 60 + 60 * x, 1120 + 40 * y);
     }
 
-    /** It breathes a bit: the picture comes nearer and goes away again, and the silk passes over it. */
+    /** The card with the picture floats over its shadow, and breathes a bit: it comes nearer and goes away again. */
     private void drawPicture(Canvas canvas, Look one, float width, float time, float left, float alpha) {
         if (one.picture == null || alpha <= 0) return;
-        float wide = width - left - 40, shape = one.picture.getHeight() / (float) one.picture.getWidth();
-        wide = Math.min(wide, 560 / shape) * (0.97f + 0.03f * wave(time, 31, 1));
-        float x = (left + width - 40) / 2 + 16 * wave(time, 37, 0) + 50 * (1 - alpha), y = 512 + 12 * wave(time, 23, 2);
+        float shape = one.picture.getHeight() / (float) one.picture.getWidth();
+        float wide = Math.min(width - left - 120, CARD / shape) * (0.98f + 0.02f * wave(time, 31, 1)), high = wide * shape;
+        float x = (left + width - 60) / 2 + 16 * wave(time, 37, 0) + 50 * (1 - alpha), y = 500 + 12 * wave(time, 23, 2);
+        paint.setColor(Menu.fade(0xD0000410, alpha));
+        put(canvas, glow, x - wide * 0.8f, y - high * 0.62f, x + wide * 0.8f, y + high * 0.98f);
         see(alpha);
-        put(canvas, one.picture, x - wide / 2, y - wide * shape / 2, x + wide / 2, y + wide * shape / 2);
+        put(canvas, one.picture, x - wide / 2, y - high / 2, x + wide / 2, y + high / 2);
     }
 
     private void drawFloating(Canvas canvas, float width, float time, float alpha, float aside) {
@@ -179,7 +185,7 @@ final class CoverArt {
         Bitmap part = Bitmap.createBitmap(picture, cut, cut, picture.getWidth() - 2 * cut, picture.getHeight() - 2 * cut);
         part = Bitmap.createScaledBitmap(part, 128, 72, true);
         part = Bitmap.createScaledBitmap(part, 48, 27, true);
-        return new Look(stretch(colour(Bitmap.createScaledBitmap(part, 16, 9, true))), softEdges(picture));
+        return new Look(stretch(colour(Bitmap.createScaledBitmap(part, 16, 9, true), part)), card(picture));
     }
 
     /** Step by step, that is softer than all at once. */
@@ -188,44 +194,54 @@ final class CoverArt {
         return small;
     }
 
-    /** The picture of the app, which gets thinner to all sides until nobody sees where it ends. */
-    private static Bitmap softEdges(Bitmap picture) {
-        int wide = picture.getWidth(), high = picture.getHeight();
-        Bitmap soft = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(soft);
-        canvas.drawBitmap(picture, 0, 0, null);
-        int[] edge = {0, 0xF0000000, 0xF0000000, 0};
-        float[] places = {0, 0.3f, 0.7f, 1};
-        Menu.cover(canvas, wide, high, new LinearGradient(0, 0, wide, 0, edge, places, Shader.TileMode.CLAMP), PorterDuff.Mode.DST_IN);
-        Menu.cover(canvas, wide, high, new LinearGradient(0, 0, 0, high, edge, places, Shader.TileMode.CLAMP), PorterDuff.Mode.DST_IN);
-        return soft;
+    /** The whole picture of the app. A wide one gets round corners and a thin line of light, icons have their own shape. */
+    private static Bitmap card(Bitmap picture) {
+        Bitmap big = Bitmap.createScaledBitmap(picture, CARD * picture.getWidth() / picture.getHeight(), CARD, true);
+        if (!Menu.isBanner(picture)) return big;
+        Bitmap card = Bitmap.createBitmap(big.getWidth(), CARD, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(card);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setShader(new BitmapShader(big, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(1, 1, big.getWidth() - 1, CARD - 1, ROUND, ROUND, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2);
+        paint.setShader(new LinearGradient(0, 0, 0, CARD, 0x80FFFFFF, 0x24FFFFFF, Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(2, 2, big.getWidth() - 2, CARD - 2, ROUND - 1, ROUND - 1, paint);
+        return card;
     }
 
-    /** Makes the few pixels of an app rich: everything grey or white gets the main colour, in two shades. */
-    private static Bitmap colour(Bitmap small) {
-        int[] all = new int[16 * 9];
+    /**
+     * Makes the few pixels of an app rich: everything grey or white gets the main colour, darker and lighter.
+     *
+     * @param part the same picture with more pixels, where a small sign in a strong colour is not lost yet
+     */
+    private static Bitmap colour(Bitmap small, Bitmap part) {
+        int[] all = new int[16 * 9], more = new int[part.getWidth() * part.getHeight()];
         small.getPixels(all, 0, 16, 0, 0, 16, 9);
+        part.getPixels(more, 0, part.getWidth(), 0, 0, part.getWidth(), part.getHeight());
         float[] main = new float[3], hsv = new float[3];
         float sum = 4;
         for (int shift = 0; shift < 3; shift++) main[shift] = sum * (PLAIN >> shift * 8 & 255);
-        for (int c : all) {
+        for (int c : more) {
             Color.colorToHSV(c, hsv);
-            float strong = hsv[1] * hsv[1] * hsv[2];
+            float strong = hsv[1] * hsv[1] * hsv[2] * hsv[2];
             sum += strong;
             for (int i = 0; i < 3; i++) main[i] += strong * (c >> i * 8 & 255);
         }
         Color.colorToHSV(Color.rgb((int) (main[2] / sum), (int) (main[1] / sum), (int) (main[0] / sum)), hsv);
         float hue = hsv[0];
         hsv[1] = Math.max(0.72f, Math.min(1, hsv[1] * 1.15f));
-        hsv[2] = 0.85f;
-        hsv[0] = (hue + 332) % 360;
-        int cold = Color.HSVToColor(hsv);
-        hsv[0] = (hue + 22) % 360;
-        int warm = Color.HSVToColor(hsv);
+        // Nearly the same hue, or a green app gets a blue corner
+        hsv[2] = 0.6f;
+        hsv[0] = (hue + 352) % 360;
+        int dark = Color.HSVToColor(hsv);
+        hsv[2] = 0.95f;
+        hsv[0] = (hue + 6) % 360;
+        int light = Color.HSVToColor(hsv);
         for (int i = 0; i < all.length; i++) {
             Color.colorToHSV(all[i], hsv);
             float own = 0.5f * Math.min(1, hsv[1] * 1.4f), side = 0.5f + 0.5f * (float) Math.sin(i % 16 * 0.42 + i / 16 * 0.28 - 1.2);
-            all[i] = mix(mix(cold, warm, side), all[i], own);
+            all[i] = mix(mix(dark, light, side), all[i], own);
         }
         return picture(all, 16, 9);
     }
@@ -292,46 +308,57 @@ final class CoverArt {
     }
 
     /**
-     * A thick plate with round corners that is seen from the side: many layers from the bottom to the top.
+     * A thick plate with round corners and edges that is seen from the side: many layers from the bottom to the top.
      *
      * @param corner 1 for a disc
      * @param turn   how it lies, in degrees
      * @param flat   1 when it is seen from above, less from the side
+     * @param thick  as a part of the picture
      */
-    private static Bitmap drawSolid(float wide, float high, float corner, float turn, float flat, float thick, int top, int side) {
-        float half = SOLID * 0.36f, middle = SOLID / 2f;
-        Path path = new Path();
-        path.addRoundRect(-wide * half, -high * half, wide * half, high * half, corner * half, corner * half, Path.Direction.CW);
-        Matrix lay = new Matrix();
-        lay.postRotate(turn);
-        lay.postScale(1.25f, 1.25f * flat);
-        lay.postTranslate(middle, middle - thick / 2);
-        path.transform(lay);
-
+    private static Bitmap drawSolid(float corner, float turn, float flat, float thick, int top, int side) {
+        float half = SOLID * 0.36f, middle = SOLID / 2f, high = SOLID * thick, round = high * 0.42f;
         Bitmap bitmap = Bitmap.createBitmap(SOLID, SOLID, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         int dark = mix(side, 0xFF060B30, 0.82f);
-        paint.setShader(new LinearGradient(middle - 1.25f * half, 0, middle + 1.25f * half, 0,
+        Shader wall = new LinearGradient(middle - 1.25f * half, 0, middle + 1.25f * half, 0,
                 new int[]{mix(side, dark, 0.5f), side, mix(side, dark, 0.55f), dark, mix(side, dark, 0.75f), mix(side, dark, 0.3f), dark},
-                new float[]{0, 0.16f, 0.36f, 0.6f, 0.78f, 0.92f, 1}, Shader.TileMode.CLAMP));
-        canvas.translate(0, thick);
-        for (float y = thick; y > 0; y--) {
-            canvas.drawPath(path, paint);
-            canvas.translate(0, -1);
+                new float[]{0, 0.16f, 0.36f, 0.6f, 0.78f, 0.92f, 1}, Shader.TileMode.CLAMP);
+        Shader roof = new LinearGradient(0, middle - half * flat, SOLID, middle + half * flat,
+                new int[]{mix(top, Color.WHITE, 0.3f), top, mix(top, 0xFF040824, 0.5f)}, new float[]{0.1f, 0.5f, 0.95f}, Shader.TileMode.CLAMP);
+        Shader shine = new LinearGradient(0, 0, SOLID, SOLID * 0.6f, 0xFFFFFFFF, 0x28FFFFFF, Shader.TileMode.CLAMP);
+        Path path = new Path();
+        Matrix lay = new Matrix();
+        for (float up = 0; up <= high; ) {
+            // At the lower and the upper edge every layer is a bit smaller, like a quarter of a circle
+            float bend = Math.max(0, 1 - Math.min(up, high - up) / round), size = half - round * 0.8f * (1 - (float) Math.sqrt(1 - bend * bend));
+            path.rewind();
+            path.addRoundRect(-size, -size, size, size, corner * size, corner * size, Path.Direction.CW);
+            lay.reset();
+            lay.postRotate(turn);
+            lay.postScale(1.25f, 1.25f * flat);
+            lay.postTranslate(middle, middle + high / 2 - up);
+            path.transform(lay);
+            layer(canvas, path, paint, wall, 1);
+            boolean upper = bend > 0 && up > high / 2;
+            if (upper) {
+                // From the wall to the roof, and the light is where it bends
+                float over = (float) (Math.asin(bend) * 2 / Math.PI);
+                layer(canvas, path, paint, roof, over);
+                layer(canvas, path, paint, shine, 0.4f * (float) Math.pow(Math.sin(over * Math.PI), 2));
+            }
+            // Only the bent edge that is seen needs thin layers
+            up += upper ? 1 : 4;
         }
-        // The top: a bit of light from the left, and a thin bright edge
-        paint.setShader(new LinearGradient(0, middle - half * flat, SOLID, middle + half * flat,
-                new int[]{mix(top, Color.WHITE, 0.34f), top, mix(top, 0xFF040824, 0.6f)}, new float[]{0.1f, 0.5f, 0.95f}, Shader.TileMode.CLAMP));
-        canvas.drawPath(path, paint);
-        paint.setStyle(Paint.Style.STROKE);
-        for (float edge = 9; edge > 1; edge -= 3.5f) {
-            paint.setStrokeWidth(edge);
-            paint.setShader(new LinearGradient(0, 0, SOLID, SOLID, 0x50FFFFFF, 0x10FFFFFF, Shader.TileMode.CLAMP));
-            canvas.drawPath(path, paint);
-        }
+        layer(canvas, path, paint, roof, 1);
         bitmap.setHasMipMap(true);
         return bitmap;
+    }
+
+    private static void layer(Canvas canvas, Path path, Paint paint, Shader colours, float alpha) {
+        paint.setShader(colours);
+        paint.setAlpha((int) (255 * alpha));
+        canvas.drawPath(path, paint);
     }
 
     private static Bitmap drawPill() {

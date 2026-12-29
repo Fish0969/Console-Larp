@@ -620,11 +620,8 @@ final class PageMenu extends ScoreMenu {
         drawIcon(canvas, R.drawable.line_user, width - 147, 94, 53, STATUS);
 
         fill(inside ? BACK_BUTTON : BUTTON);
-        canvas.drawCircle(228, 980, 19, paint);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(28);
-        text.setColor(Color.WHITE);
-        canvas.drawText(inside ? "B" : "A", 228, 990, text);
+        canvas.drawCircle(224, 980, 23, paint);
+        drawKey(canvas, inside, 224, 980, 23, Color.WHITE);
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(29);
         text.setColor(0xFFE2E2E3);

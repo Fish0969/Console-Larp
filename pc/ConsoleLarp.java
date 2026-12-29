@@ -103,7 +103,7 @@ public final class ConsoleLarp {
             ConsoleLarp program = new ConsoleLarp();
             JFrame window = new JFrame("Console Larp");
             window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            window.setIconImage(picture("../app/src/main/res/drawable-nodpi/line_controller.png"));
+            window.setIconImage(picture("../app/src/main/res/drawable-nodpi/line_remote.png"));
             window.setContentPane(program.pages);
             window.pack();
             Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();

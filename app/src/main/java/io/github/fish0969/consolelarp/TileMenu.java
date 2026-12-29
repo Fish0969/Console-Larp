@@ -65,7 +65,7 @@ final class TileMenu extends Menu {
             {Settings.ACTION_SOUND_SETTINGS, R.drawable.line_sound, Color.WHITE, 0xFFF09A1A, 0xFFFFBB1C},
             {Settings.ACTION_DREAM_SETTINGS, R.drawable.line_dream, Color.WHITE, 0xFF3C69B0, 0xFF45A5F5},
             {Settings.ACTION_CAST_SETTINGS, R.drawable.line_cast, Color.WHITE, 0xFF2CB0BC, 0xFF35CBD8},
-            {Settings.ACTION_BLUETOOTH_SETTINGS, R.drawable.line_controller, Color.WHITE, GREY, BLACK_GREY},
+            {Settings.ACTION_BLUETOOTH_SETTINGS, R.drawable.line_remote,Color.WHITE, GREY, BLACK_GREY},
             {Settings.ACTION_INTERNAL_STORAGE_SETTINGS, R.drawable.line_storage, Color.WHITE, GREY, BLACK_GREY},
             {Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS, R.drawable.line_apps, Color.WHITE, GREY, BLACK_GREY},
             {Settings.ACTION_DATE_SETTINGS, R.drawable.line_date, Color.WHITE, GREY, BLACK_GREY},
@@ -101,8 +101,6 @@ final class TileMenu extends Menu {
     private float rowScroll;
     /** The tile hops when it is opened, the frame gets smaller around a new one, and is pushed where the row ends. */
     private float hop, settle, pushX, pushY;
-    /** How full the battery of a controller is, or -1. */
-    private int battery;
     private String batteryText = "";
 
     private String[] clock = {};
@@ -159,9 +157,7 @@ final class TileMenu extends Menu {
         profile.add(accounts);
         profile.add(mostUsed(recent));
 
-        battery = -1;
-        for (Facts.Controller controller : facts.controllers) if (battery < 0) battery = controller.battery;
-        batteryText = battery + "%";
+        batteryText = facts.battery + "%";
         show(page.equals(ALL) && all.isEmpty() ? "" : page, stayOn);
     }
 
@@ -600,14 +596,14 @@ final class TileMenu extends Menu {
 
     // ---- The edges of the screen ----
 
-    /** The time, how the TV is connected, and the battery of a controller when it is known, at the top right. */
+    /** The time, how the TV is connected, and the battery of the remote control when it is known, at the top right. */
     private void drawStatus(Canvas canvas, float width) {
         if (isNewMinute()) {
             // AM and PM are smaller than the numbers
             clock = DateFormat.getTimeFormat(getContext()).format(new Date()).split("\\p{Z}+");
             network = networkIcon();
         }
-        if (battery >= 0) {
+        if (facts.battery >= 0) {
             drawBattery(canvas, width - 148);
             width -= 236;
         }
@@ -624,19 +620,19 @@ final class TileMenu extends Menu {
         drawIcon(canvas, network, width - 97, 98, 42, LETTERS[theme]);
     }
 
-    /** It belongs to a controller, so there is a small one before it. */
+    /** It belongs to the remote control, so there is a small one before it. */
     private void drawBattery(Canvas canvas, float x) {
         int colour = LETTERS[theme];
         stroke(colour, 4);
         canvas.drawRoundRect(x + 2, 85, x + 52, 111, 4, 4, paint);
         fill(colour);
         canvas.drawRect(x + 54, 92, x + 59, 104, paint);
-        canvas.drawRect(x + 7, 90, mix(x + 9, x + 47, battery / 100f), 106, paint);
+        canvas.drawRect(x + 7, 90, mix(x + 9, x + 47, facts.battery / 100f), 106, paint);
         text.setTextAlign(Paint.Align.RIGHT);
         text.setTextSize(34);
         text.setColor(colour);
         canvas.drawText(batteryText, x - 12, 110, text);
-        drawIcon(canvas, R.drawable.line_controller, x - 42 - text.measureText(batteryText), 98, 42, colour);
+        drawIcon(canvas, R.drawable.line_remote, x - 42 - text.measureText(batteryText), 98, 44, colour);
     }
 
     private int networkIcon() {
@@ -653,45 +649,29 @@ final class TileMenu extends Menu {
         canvas.drawRect(0, FOOT_Y, width, 1080, paint);
         fill(DIVIDER[theme]);
         canvas.drawRect(45, FOOT_Y - 1, width - 45, FOOT_Y + 1, paint);
-        if (facts.controllers.isEmpty()) {
-            drawRemote(canvas);
-        } else {
-            // One light for every controller
-            for (int i = 0; i < 4; i++) {
-                fill(i < facts.controllers.size() ? 0xFF7DC832 : 0xFFB9BABB);
-                canvas.drawRect(80, 996 + i * 15, 90, 1006 + i * 15, paint);
-            }
-            drawIcon(canvas, R.drawable.line_controller, 138, 1025, 68, LETTERS[theme]);
+        // Four lights, and the first one is on for the first player
+        for (int i = 0; i < 4; i++) {
+            fill(i == 0 ? 0xFF7DC832 : 0xFFB9BABB);
+            canvas.drawRect(80, 996 + i * 15, 90, 1006 + i * 15, paint);
         }
+        drawIcon(canvas, R.drawable.line_remote, 138, 1025, 72, LETTERS[theme]);
 
-        float x = drawHint(canvas, width - 94, "A", chosen().about == null ? R.string.start : R.string.ok);
-        if (!page.isEmpty()) drawHint(canvas, x - 60, "B", R.string.back);
-    }
-
-    /** A remote control that lies on its side. */
-    private void drawRemote(Canvas canvas) {
-        stroke(LETTERS[theme], 5);
-        canvas.drawRoundRect(82, 1006, 186, 1044, 19, 19, paint);
-        canvas.drawCircle(106, 1025, 9, paint);
-        fill(LETTERS[theme]);
-        for (int i = 0; i < 3; i++) canvas.drawCircle(134 + i * 16, 1025, 4.5f, paint);
+        float x = drawHint(canvas, width - 94, false, chosen().about == null ? R.string.start : R.string.select);
+        if (!page.isEmpty()) drawHint(canvas, x - 60, true, R.string.back);
     }
 
     /** @return where it begins, from the left */
-    private float drawHint(Canvas canvas, float right, String letter, int words) {
+    private float drawHint(Canvas canvas, float right, boolean back, int words) {
         String hint = getContext().getString(words);
         text.setColor(LETTERS[theme]);
         text.setTextAlign(Paint.Align.RIGHT);
         text.setTextSize(37);
         canvas.drawText(hint, right, 1038, text);
-        float x = right - 37 - text.measureText(hint);
+        float x = right - 40 - text.measureText(hint);
         fill(LETTERS[theme]);
-        canvas.drawCircle(x, 1025, 19, paint);
-        text.setColor(BACKGROUND[theme]);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(27);
-        canvas.drawText(letter, x, 1034.5f, text);
-        return x - 19;
+        canvas.drawCircle(x, 1025, 23, paint);
+        drawKey(canvas, back, x, 1025, 23, BACKGROUND[theme]);
+        return x - 23;
     }
 
     // ---- Coming, going and telling ----

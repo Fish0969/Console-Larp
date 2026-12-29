@@ -1,0 +1,17 @@
+Material product sounds by Google
+https://m2.material.io/design/sound/sound-resources.html
+License: Creative Commons Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+cover_move     navigation_hover-tap
+cover_open     navigation_forward-selection
+cover_back     navigation_backward-selection
+page_move      navigation_hover-tap
+page_open      navigation_forward-selection-minimal
+page_back      navigation_backward-selection-minimal
+channel_move   navigation_transition-right and ui_tap-variant-01
+channel_open   state-change_confirm-up
+channel_back   state-change_confirm-down
+
+Changes: made mono, cut at both ends, some made faster and higher, two mixed into one, their loudness changed,
+and converted to Ogg Vorbis.

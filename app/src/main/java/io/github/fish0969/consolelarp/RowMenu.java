@@ -58,8 +58,8 @@ final class RowMenu extends Menu {
 
     /** The icons from left to right: what Android calls the page, or an id of our own, and the picture. */
     private static final Object[][] ICON_ROW = {
-            {Apps.STORE, R.drawable.line_store}, {"own:notes", R.drawable.line_bell},
-            {Settings.ACTION_BLUETOOTH_SETTINGS, R.drawable.icon_games}, {Settings.ACTION_CAST_SETTINGS, R.drawable.page_cast},
+            {"own:notes", R.drawable.line_bell},
+            {Settings.ACTION_BLUETOOTH_SETTINGS, R.drawable.line_remote},{Settings.ACTION_CAST_SETTINGS, R.drawable.page_cast},
             {Settings.ACTION_DATE_SETTINGS, R.drawable.page_date}, {Settings.ACTION_SOUND_SETTINGS, R.drawable.page_sound},
             {Settings.ACTION_DREAM_SETTINGS, R.drawable.page_dream},
             {Settings.ACTION_INTERNAL_STORAGE_SETTINGS, R.drawable.page_storage},
@@ -117,6 +117,7 @@ final class RowMenu extends Menu {
     }
 
     private final List<Tile> tiles = new ArrayList<>();
+    private Tile whatsNew;
     /** The trophies of the whole TV, and whether they are what is under now. They are only there through their icon. */
     private Tile whole;
     private boolean ofWhole;
@@ -129,7 +130,7 @@ final class RowMenu extends Menu {
     private static final int MOST_MESSAGES = 5, MESSAGE_TIME = 6000, MESSAGE_FADE = 400;
     private final String start = getContext().getString(R.string.start);
     private final String noNews = getContext().getString(R.string.whats_new_none), noApps = getContext().getString(R.string.library_none);
-    private String newsCount = "", freshCount = "", controllers = "", level = "", status = "";
+    private String newsCount = "", freshCount = "", battery = "", level = "", status = "";
     /** The news that were already looked at have no number any more. It stays when the style changes. */
     private static long newsSeen;
 
@@ -158,7 +159,7 @@ final class RowMenu extends Menu {
         normal = Typeface.createFromAsset(context.getAssets(), "selawik.ttf");
         for (Object[] icon : ICON_ROW) loadIcon((int) icon[1]);
         for (int icon : TROPHY_ICONS) loadIcon(icon);
-        for (int icon : new int[]{R.drawable.line_folder, R.drawable.line_news, R.drawable.line_library}) loadIcon(icon);
+        for (int icon : new int[]{R.drawable.line_store, R.drawable.line_folder, R.drawable.line_news, R.drawable.line_library}) loadIcon(icon);
         Bitmap cup = BitmapFactory.decodeResource(getResources(), R.drawable.line_trophy);
         for (int i = 0; i < cups.length; i++) cups[i] = drawCup(cup, CUPS[i]);
     }
@@ -198,7 +199,8 @@ final class RowMenu extends Menu {
         setLines(Arrays.asList(top, middle, Collections.emptyList()), TILES, null);
         boolean lost = find(middle, tile) < 0;
         // The first app is after the news
-        jump(TILES, !lost ? find(middle, tile) : middle.size() > 2 ? 1 : 0);
+        int first = tiles.indexOf(whatsNew) + 1;
+        jump(TILES, !lost ? find(middle, tile) : middle.size() > first + 1 ? first : first - 1);
         jump(ICONS, Math.max(0, find(top, icon)));
         ofWhole &= before == UNDER;
         look();
@@ -213,7 +215,7 @@ final class RowMenu extends Menu {
         fillTexts();
     }
 
-    /** What is new, the apps that were opened last, the folders, and the library with everything. */
+    /** The store, what is new, the apps that were opened last, the folders, and the library with everything. */
     private void fillTiles(Map<String, Apps.Item> all, List<List<Apps.Item>> ofKind) {
         tiles.clear();
         newsLines.clear();
@@ -223,19 +225,21 @@ final class RowMenu extends Menu {
             news.add(all.get(one.id));
             newsLines.add(getContext().getString(one.added ? R.string.installed : R.string.updated) + "  ·  " + ago(one.when));
         }
-        tiles.add(new Tile(own("own:news", R.string.whats_new), NEWS, news, ""));
+        Apps.Item store = all.get(Apps.STORE);
+        if (store != null) tiles.add(new Tile(store, PANELS, trophiesOf(facts.app(store.id).trophies), kinds.get(store.id)));
+        tiles.add(whatsNew = new Tile(own("own:news", R.string.whats_new), NEWS, news, ""));
 
         List<Tile> folders = new ArrayList<>();
         // Videos first, because this is a TV
         for (int kind : new int[]{Apps.VIDEO, Apps.GAMES, Apps.MUSIC, Apps.PHOTOS, Apps.APPS}) {
             List<Apps.Item> items = ofKind.get(kind);
             library.addAll(items);
-            items.removeIf(item -> item.id.equals(Apps.STORE)); // It has its icon
+            items.remove(store); // It has its tile
             apps.addAll(items);
             if (items.size() > 1) folders.add(new Tile(own("own:folder" + kind, Apps.NAMES[kind]), FOLDER, items, count(items)));
         }
         apps.sort(Comparator.comparingLong(item -> -facts.app(item.id).last));
-        for (Apps.Item item : apps.subList(0, Math.min(apps.size(), MOST_TILES - 2 - folders.size()))) {
+        for (Apps.Item item : apps.subList(0, Math.min(apps.size(), MOST_TILES - 3 - folders.size()))) {
             tiles.add(new Tile(item, PANELS, trophiesOf(facts.app(item.id).trophies), kinds.get(item.id)));
         }
         tiles.addAll(folders);
@@ -266,14 +270,14 @@ final class RowMenu extends Menu {
     /** The small texts beside the icons. */
     private void fillTexts() {
         messages.clear();
-        List<Apps.Item> news = tiles.get(0).items;
+        List<Apps.Item> news = whatsNew.items;
         for (int i = 0; i < Math.min(MOST_MESSAGES, news.size()); i++) messages.add(newsLines.get(i).split("  ·")[0] + ".  " + news.get(i).name);
         long week = System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L;
         int fresh = 0;
         for (Facts.News one : facts.news) if (one.when > Math.max(week, newsSeen)) fresh++;
         newsCount = fresh == 0 ? "" : String.valueOf(fresh);
         freshCount = facts.fresh.isEmpty() ? "" : String.valueOf(facts.fresh.size());
-        controllers = facts.controllers.isEmpty() ? "" : String.valueOf(facts.controllers.size());
+        battery = facts.battery < 0 ? "" : facts.battery + "%";
         level = String.valueOf(Facts.level(Facts.points(facts.earned())));
         status = getContext().getString(facts.online ? R.string.online : R.string.offline);
         for (Map<String, String> names : cut) names.clear();
@@ -402,7 +406,7 @@ final class RowMenu extends Menu {
             go(0, 1);
         } else if (line == ICONS) {
             ofWhole = id.equals(TROPHIES);
-            if (!ofWhole) place[TILES] = 0;
+            if (!ofWhole) place[TILES] = tiles.indexOf(whatsNew);
             look();
             move(lines.get(UNDER).isEmpty() ? 1 : 2, 0);
             if (line == UNDER) looked();
@@ -508,7 +512,8 @@ final class RowMenu extends Menu {
     }
 
     private void drawTile(Canvas canvas, Tile tile, float left, float top, float size, float chosen) {
-        if (tile.item.picture != null) {
+        boolean store = tile.item.id.equals(Apps.STORE);
+        if (tile.item.picture != null && !store) {
             drawApp(canvas, tile.item, left, top, size, size, 1);
         } else if (tile.under == FOLDER) {
             fill(Color.WHITE);
@@ -526,7 +531,7 @@ final class RowMenu extends Menu {
             stroke(shade(news ? 0x90B4CCFF : 0x305C94FF, 1 - chosen), 2);
             canvas.drawRect(left + 1, top + 1, left + size - 1, top + size - 1, paint);
             // The name is only in the small one, the big one has it beside it
-            drawIcon(canvas, news ? R.drawable.line_news : R.drawable.line_library, left + size / 2,
+            drawIcon(canvas, news ? R.drawable.line_news : store ? R.drawable.line_store : R.drawable.line_library, left + size / 2,
                     top + size * mix(0.42f, 0.5f, chosen), size * 0.5f, LETTERS);
             drawText(canvas, fit(SHORT_NAME, tile.item.name, 28, SMALL - 16), left + size / 2, top + size - 22, 28, normal,
                     fade(LETTERS, Math.max(0, 1 - 3 * chosen)), Paint.Align.CENTER);
@@ -790,8 +795,7 @@ final class RowMenu extends Menu {
     /** Where an icon is while the row is chosen, as a part of the width. The others are only there when they are down. */
     private static float restOf(String id) {
         switch (id) {
-            case Apps.STORE: return 0.0625f;
-            case NOTES: return 0.1125f;
+            case NOTES: return 0.0625f;
             case PADS: return 0.387f;
             case USER: return 0.4625f;
             case TROPHIES: return 0.7125f;
@@ -832,9 +836,9 @@ final class RowMenu extends Menu {
         }
     }
 
-    /** A small number over an icon: what is new, and the controllers that are connected. */
+    /** A small number over an icon: what is new, and how full the battery of the remote control is. */
     private void drawBadge(Canvas canvas, String id, float x, float y, float seen) {
-        String number = id.equals(NOTES) ? newsCount : id.equals(PADS) ? controllers : id.equals(TROPHIES) ? freshCount : "";
+        String number = id.equals(NOTES) ? newsCount : id.equals(PADS) ? battery :id.equals(TROPHIES) ? freshCount : "";
         if (number.isEmpty()) return;
         fill(fade(DOT, seen));
         canvas.drawCircle(x - 14, y - 9, 6.5f, paint);
@@ -887,7 +891,8 @@ final class RowMenu extends Menu {
         float near = gone * gone * (3 - 2 * gone), bigger = mix(1, Math.max(1.4f, 760 / Math.max(1, spot.height())), near);
         float wide = spot.width() * bigger, high = spot.height() * bigger;
         float x = mix(spot.centerX(), width / 2, near), y = mix(spot.centerY(), 540, near);
-        drawApp(canvas, chosen(), x - wide / 2, y - high / 2, wide, high, 1);
+        if (line == TILES) drawTile(canvas, source(), x - wide / 2, y - high / 2, wide, 1);
+        else drawApp(canvas, chosen(), x - wide / 2, y - high / 2, wide, high, 1);
         super.drawGone(canvas, width, Math.max(0, 2 * gone - 1));
     }
 

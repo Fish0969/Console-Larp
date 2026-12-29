@@ -56,7 +56,7 @@
     <string name="wifi">Internet Connection</string>
     <string name="wifi_about">Connects this system to the internet.</string>
     <string name="bluetooth">Bluetooth Devices</string>
-    <string name="bluetooth_about">Connects controllers, headphones and more.</string>
+    <string name="bluetooth_about">Connects remotes, headphones and more.</string>
     <string name="cast">Screen Sharing</string>
     <string name="cast_about">Shows this screen on another device.</string>
 
@@ -89,7 +89,8 @@
     <string name="cable">LAN Cable</string>
     <string name="offline">Not connected</string>
     <string name="connected">Connected</string>
-    <string name="controllers_none">No controller connected</string>
+    <string name="remote">Remote Control</string>
+    <string name="remote_battery">%1$s, battery %2$d%%</string>
     <string name="battery">Battery %d%%</string>
     <string name="installed">Installed</string>
     <string name="updated">Updated</string>
@@ -138,7 +139,6 @@
     <string name="good_afternoon">Good afternoon</string>
     <string name="good_evening">Good evening</string>
     <string name="console_storage">Console Storage</string>
-    <string name="controller">Controller</string>
     <string name="internet">Internet</string>
     <string name="media_gallery">Media Gallery</string>
     <string name="apps_installed">%d apps installed</string>
@@ -156,7 +156,6 @@
     <string name="points_name">Points</string>
     <string name="block_one">1 Block</string>
     <string name="blocks">%d Blocks</string>
-    <string name="browser">Browser</string>
     <string name="system_configuration">System Configuration</string>
     <string name="free">%s Free</string>
     <!-- For the menus with achievements, and the one with the square apps -->
@@ -169,7 +168,6 @@
     <string name="achievement_unlocked">Achievement unlocked</string>
     <string name="how_to_earn">How to earn it</string>
     <string name="unlocked">Unlocked</string>
-    <string name="controller_battery">%1$s, battery %2$d%%</string>
     <string name="latest_apps">Latest Apps</string>
     <string name="all_software">All Software</string>
     <string name="activity">Activity</string>

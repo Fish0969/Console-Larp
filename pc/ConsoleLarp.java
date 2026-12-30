@@ -983,7 +983,20 @@ public final class ConsoleLarp {
     final JPanel pages = new JPanel(new CardLayout());
     final JPanel content = new JPanel(new BorderLayout(28, 0));
     private final Font normal = font("selawik.ttf"), thin = font("selawik-light.ttf");
-    private final JPanel tvRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+    /** The TVs. When there is not enough room their names get shorter, or else the last one would be gone. */
+    private final JPanel tvRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0)) {
+        @Override
+        public void doLayout() {
+            super.doLayout();
+            int gaps = 10 * (getComponentCount() + 1), wanted = getPreferredSize().width - getInsets().left - gaps, room = getWidth() - getInsets().left - gaps;
+            if (wanted <= room) return;
+            int x = getInsets().left + 10;
+            for (Component tv : getComponents()) {
+                tv.setBounds(x, 0, tv.getPreferredSize().width * room / wanted, tv.getPreferredSize().height);
+                x += tv.getWidth() + 10;
+            }
+        }
+    };
     private final JTextField address = new Field("Address of a TV", 11);
     /** One page for each category, only the chosen one is seen. */
     private final JPanel shelf = clear(new JPanel(new CardLayout()));
@@ -1002,11 +1015,17 @@ public final class ConsoleLarp {
             canvas.setFont(getFont());
             canvas.setColor(getForeground());
             List<String> lines = split(getText(), canvas.getFontMetrics(), getWidth());
+            // There is only room for two
+            for (float size = 15; lines.size() > 2 && size > 11; size--) {
+                canvas.setFont(getFont().deriveFont(size));
+                lines = split(getText(), canvas.getFontMetrics(), getWidth());
+            }
             for (int i = 0; i < lines.size(); i++) canvas.drawString(lines.get(i), 0, getHeight() / 2 + 5 + 21 * i - 21 * (lines.size() - 1) / 2);
             canvas.dispose();
         }
     };
-    private final Flat install = new Flat("Install Console Larp");
+    /** Beside the address. Green when there is something to do, otherwise grey. */
+    private final Flat install = new Flat("Update");
     private final Wallpaper wallpaper;
     private final ProfilePage profile;
     private final DebloatPage debloat;
@@ -1042,6 +1061,10 @@ public final class ConsoleLarp {
         other.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, -10));
         other.add(address);
         other.add(connect);
+        install.green = true;
+        install.setForeground(BACK);
+        install.addActionListener(e -> click(this::install));
+        other.add(install);
 
         clear(tvRow).setBorder(BorderFactory.createEmptyBorder(0, -10, 0, 0));
         JPanel tvs = clear(new JPanel(new BorderLayout()));
@@ -1079,10 +1102,8 @@ public final class ConsoleLarp {
 
         message.setFont(normal.deriveFont(16f));
         message.setForeground(GREY);
-        install.addActionListener(e -> click(this::install));
         JPanel buttons = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
         buttons.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, -10));
-        buttons.add(install);
         buttons.add(behind);
         buttons.add(who);
         buttons.add(ai);
@@ -1204,8 +1225,9 @@ public final class ConsoleLarp {
                 : ownHome ? "On: Console Larp opens, your home screen stays." : "On: Console Larp becomes the home screen.");
         int off = ready ? look.removed().size() : 0;
         clean.set(ready, off > 0, off == 0 ? "Switch off ads and apps that nobody needs." : off == 1 ? "1 thing is off. Click to change it." : off + " things are off. Click to change it.");
-        install.setText(usable ? "Update" : "Install Console Larp");
-        install.setVisible(ready && (!usable || look.isBehind(newest)));
+        install.setText(!ready || usable ? "Update" : "Install");
+        install.setEnabled(ready && (!usable || look.isBehind(newest)));
+        install.setToolTipText(install.isEnabled() ? "Puts the newest Console Larp on this TV" : ready ? "This TV has the newest Console Larp" : null);
         message.setText(text);
         wallpaper.show(usable, ready && look.hasWallpaper(), text, text.equals(notice));
         profile.show(usable, text, text.equals(notice));
@@ -1267,6 +1289,8 @@ public final class ConsoleLarp {
     /** A button with only a round box, and with a frame when it is the chosen one. */
     private class Flat extends JButton {
         boolean chosen;
+        /** Something new waits here. Without that it is disabled, and grey like the others. */
+        boolean green;
 
         Flat(String text) {
             super(text);
@@ -1285,7 +1309,7 @@ public final class ConsoleLarp {
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D canvas = smooth(g);
-            canvas.setColor(isLit() ? LIGHT_BOX : BOX);
+            canvas.setColor(green && isEnabled() ? isLit() ? GREEN.brighter() : GREEN : isLit() ? LIGHT_BOX : BOX);
             canvas.fill(round(0, 0, getWidth(), getHeight(), 14));
             if (chosen) {
                 canvas.setColor(FRAME);
@@ -3715,7 +3739,7 @@ public final class ConsoleLarp {
     }
 
     private String textFor(Look look) {
-        if (!look.installed()) return "Console Larp is not on this TV yet.";
+        if (!look.installed()) return "Console Larp is not on this TV yet. Click Install.";
         if (used.equals(old) || look.isOld()) return "This TV has an older Console Larp. Click Install to get the new one.";
         if (look.isBehind(newest)) return "There is a newer Console Larp for this TV. Click Update.";
         if (look.asleep()) return "The TV is asleep. A click on a style wakes it.";

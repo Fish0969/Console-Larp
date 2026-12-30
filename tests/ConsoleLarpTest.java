@@ -13,6 +13,8 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -61,6 +63,17 @@ public final class ConsoleLarpTest {
         ConsoleLarp.Look own = look(GOOGLE + "/.home.HomeActivity", "my.launcher", OURS + "/.HomeActivity", "");
         check(own.hasOwnHome() && own.isOn(), "with a home screen of the user, open is enough");
         check(look("com.android.tv.settings/.system.FallbackHome", "", "", GOOGLE).isOn(), "a TV without a home screen can be repaired");
+        check(own.addedHomes().equals(List.of("my.launcher")) && own.homeOf("my.launcher").equals("my.launcher/.Home"), "the Custom page finds it");
+        check(ConsoleLarp.ownApps(own).stream().anyMatch(app -> app.id().equals("my.launcher") && app.onTv() && !app.saved()), "it can be copied");
+        check(own.builtInHomes().equals(List.of(GOOGLE)) && ours.builtInHomes().equals(List.of(GOOGLE)), "the one that the TV came with, on or off");
+        check(ConsoleLarp.ownApps(ours).stream().anyMatch(app -> app.id().equals(GOOGLE) && app.builtIn() && !app.canBeDeleted()), "it is there too, but it stays on the TV");
+        check(look("com.android.tv.settings/.system.FallbackHome", "", "", "").builtInHomes().stream().noneMatch(app -> app.contains("settings")), "the black page is not a home screen");
+        ConsoleLarp.Look custom = look("my.launcher/.Home", "my.launcher", "my.launcher/.Home", GOOGLE, "other.one my.launcher");
+        check(custom.homeApp().equals("my.launcher") && custom.isCustom("my.launcher") && !custom.isOn(), "one from the Custom page is on");
+        check(!custom.hasOwnHome() && custom.onScreen("my.launcher") && !custom.onScreen("launcher"), "ours may take its place again");
+        check(!own.isCustom("") && !own.isCustom("my.launcher"), "without a click there it belongs to the user");
+        testApk();
+
         String ads = "com.google.android.tvrecommendations", offers = "com.mitv.tvhome.oemtab";
         ConsoleLarp.Look removed = new ConsoleLarp.Look("ads=" + ads + "\nall=package:" + ads + " package:" + offers
                 + "\noff=package:" + ads + " package:" + offers);
@@ -70,6 +83,9 @@ public final class ConsoleLarpTest {
         check(!new ConsoleLarp.Look("blocker=com.example.vpn\nads=").adsAreOff(), "the VPN of somebody else");
         check(new ConsoleLarp.Look("power=mWakefulness=Dreaming").asleep()
                 && !new ConsoleLarp.Look("power=mWakefulness=Awake").asleep(), "asleep or awake");
+        ConsoleLarp.Look buttons = new ConsoleLarp.Look("services=my.launcher/.Keys:my.launcher2/a.B:my.launcher/a.B$C:my.launcher/x';reboot");
+        check(buttons.servicesOf("my.launcher").equals(List.of("my.launcher/.Keys", "my.launcher/a.B$C")), "who may see the buttons");
+        check(new ConsoleLarp.Look("services=null").servicesOf("null").isEmpty(), "nobody may see the buttons");
         ConsoleLarp.Look nothing = new ConsoleLarp.Look("");
         check(!nothing.started() && !nothing.installed() && nothing.style().isEmpty() && !nothing.isOn() && !nothing.asleep(), "no answer");
 
@@ -90,6 +106,25 @@ public final class ConsoleLarpTest {
                 && ConsoleLarp.ending("film.mp4").isEmpty() && ConsoleLarp.ending("gif.exe").isEmpty(), "which files a TV can show");
         testGif();
         System.out.println("Computer: OK");
+    }
+
+    /** Our own app is a home screen too, when it was built it is a good example. */
+    private static void testApk() throws IOException {
+        File built = new File("app/build/outputs/apk/debug/app-debug.apk");
+        if (built.isFile()) {
+            ConsoleLarp.Apk apk = ConsoleLarp.Apk.read(built);
+            check(apk.id().equals(OURS) && apk.name().equals("Console Larp") && apk.isHome() && apk.version() > 0, "what an app tells: " + apk);
+            check(ConsoleLarp.Apk.wallpaper(built) == null, "ours has no wallpaper in it");
+        }
+        Path file = Files.createTempFile("console-larp", ".apk");
+        Files.writeString(file, "no app");
+        check(problem(() -> ConsoleLarp.Apk.read(file.toFile())).contains("not an app"), "a file with a wrong name");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(file))) {
+            zip.putNextEntry(new ZipEntry("AndroidManifest.xml"));
+            zip.write(new byte[]{3, 0, 8, 0, 40, 0, 0, 0, 2, 1, 16, 0, 0, 0, 0, 0, 1, 1, 1, 1});
+        }
+        check(problem(() -> ConsoleLarp.Apk.read(file.toFile())).contains("not an app"), "a broken app");
+        Files.delete(file);
     }
 
     /** Wallpapers that Steam downloaded, in a made-up folder. */
@@ -213,7 +248,11 @@ public final class ConsoleLarpTest {
     }
 
     private static ConsoleLarp.Look look(String home, String added, String screen, String off) {
-        return new ConsoleLarp.Look("boot=1\nstyle=2 0\nhome=" + home
+        return look(home, added, screen, off, "");
+    }
+
+    private static ConsoleLarp.Look look(String home, String added, String screen, String off, String custom) {
+        return new ConsoleLarp.Look("boot=1\nstyle=2 0\nhome=" + home + "\ncustom=" + custom
                 + "\nhomes=" + GOOGLE + "/.home.HomeActivity " + OURS + "/.HomeActivity" + (added.isEmpty() ? "" : " " + added + "/.Home")
                 + "\nscreen=topResumedActivity=ActivityRecord{1 u0 " + screen + " t12}"
                 + "\nall=package:" + GOOGLE + " package:" + OURS + " package:" + OURS + ".test"

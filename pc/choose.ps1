@@ -1,4 +1,5 @@
-# Asks for a picture with the usual window of Windows, the one of Java looks very old. Prints the path, or "-" when nobody chose one.
+# Asks for a file with the usual window of Windows, the one of Java looks very old. Prints the path, or "-" when nobody chose one.
+param([string]$Title, [string]$Filter)
 Add-Type -AssemblyName PresentationFramework
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
@@ -12,7 +13,7 @@ $owner.Show()
 [void]$owner.Activate()
 
 $dialog = New-Object Microsoft.Win32.OpenFileDialog
-$dialog.Title = 'Choose a picture or a GIF'
-$dialog.Filter = 'Pictures and GIFs|*.jpg;*.jpeg;*.png;*.gif'
+$dialog.Title = $Title
+$dialog.Filter = $Filter
 if ($dialog.ShowDialog($owner)) { [Console]::Write($dialog.FileName) } else { [Console]::Write('-') }
 $owner.Close()

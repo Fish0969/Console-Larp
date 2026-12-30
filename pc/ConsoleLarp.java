@@ -20,6 +20,7 @@ import java.awt.Image;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.TexturePaint;
+import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
@@ -34,7 +35,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -47,6 +51,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
@@ -57,6 +62,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.prefs.Preferences;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
 import javax.imageio.IIOException;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -76,6 +85,7 @@ import javax.swing.JSlider;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.plaf.basic.BasicSliderUI;
 
 /** The program for the computer: finds the TVs, changes the style of the menu, switches it off, and removes ads. */
@@ -114,10 +124,16 @@ public final class ConsoleLarp {
             new Category("Steam Deck", List.of(menu("Steam Deck interface", "", 12, 0))));
     private static final Color BACK = new Color(0x17181A), BOX = new Color(0x26282B), LIGHT_BOX = new Color(0x3A3D41);
     private static final Color TEXT = new Color(0xE8EAE8), GREY = new Color(0x9A9DA0), FRAME = new Color(0xF0F2F0);
-    private static final Color GREEN = new Color(0x62B81F), YELLOW = new Color(0xE8B01E);
+    private static final Color GREEN = new Color(0x62B81F), YELLOW = new Color(0xE8B01E), RED = new Color(0xB3261E);
 
     private static final String APP = "io.github.fish0969.consolelarp";
     private static final boolean WINDOWS = File.separatorChar == '\\';
+
+    static {
+        // Java cannot download anything on Windows when the folder of the user has an accent in its name, so it gets another one
+        String folder = System.getenv("PUBLIC");
+        if (WINDOWS && folder != null) System.setProperty("jdk.net.unixdomain.tmpdir", folder);
+    }
 
     /** The home screens of Google. They do not let another one take over, so they are switched off meanwhile. */
     private static final List<String> LAUNCHERS = List.of("com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher");
@@ -214,8 +230,12 @@ public final class ConsoleLarp {
     private static final String BEFORE_FILE = "/data/local/tmp/console-larp-before";
     /** The ads that we switched off, so nothing else is switched on again. */
     private static final String ADS_FILE = "/data/local/tmp/console-larp-ads";
+    /** The home screens that were chosen on the Custom page. Our menu may take the place of these again. */
+    private static final String CUSTOM_FILE = "/data/local/tmp/console-larp-custom";
     /** Android keeps the app that is written here running, also after the TV was off. See AdBlocker in the app. */
     private static final String BLOCKER = "always_on_vpn_app";
+    /** The services that may see the buttons of the remote control. That is how other home screens give them a new job. */
+    private static final String SERVICES = "enabled_accessibility_services";
     private static final String HOME = "-a android.intent.action.MAIN -c android.intent.category.HOME";
     /** Everything we want to know about a TV in one go, one line for each. */
     private static final String QUESTIONS = "echo boot=$(getprop sys.boot_completed)"
@@ -223,7 +243,9 @@ public final class ConsoleLarp {
             + "; echo wallpaper=$(cat " + WALLPAPER_FILE + " 2>/dev/null)"
             + "; echo before=$(cat " + BEFORE_FILE + " 2>/dev/null)"
             + "; echo ads=$(cat " + ADS_FILE + " 2>/dev/null)"
+            + "; echo custom=$(cat " + CUSTOM_FILE + " 2>/dev/null)"
             + "; echo blocker=$(settings get secure " + BLOCKER + ")"
+            + "; echo services=$(settings get secure " + SERVICES + ")"
             + "; echo home=$(cmd package resolve-activity --brief " + HOME + " | tail -n 1)"
             + "; echo homes=$(cmd package query-activities --brief " + HOME + " | grep /)"
             + "; echo screen=$(dumpsys activity activities 2>/dev/null | grep ResumedActivity)"
@@ -279,7 +301,11 @@ public final class ConsoleLarp {
         }
 
         boolean onScreen() {
-            return get("screen").contains(APP + "/");
+            return onScreen(APP);
+        }
+
+        boolean onScreen(String app) {
+            return (" " + get("screen")).contains(" " + app + "/");
         }
 
         /** Switched off with the remote control, or its screen saver is running. */
@@ -297,13 +323,42 @@ public final class ConsoleLarp {
             return get("home").contains("FallbackHome");
         }
 
+        /** The app that the Home button opens. */
+        String homeApp() {
+            return appOf(get("home"));
+        }
+
+        /** The home screens that somebody put on this TV: not ours, and not the ones it came with. */
+        List<String> addedHomes() {
+            return Stream.of(get("homes").split("\\s+")).map(ConsoleLarp::appOf).distinct()
+                    .filter(app -> !app.equals(APP) && has("added", app)).toList();
+        }
+
+        /** The home screens that the TV came with, also when they are switched off because of ours. */
+        List<String> builtInHomes() {
+            Stream<String> there = Stream.of(get("homes").split("\\s+")).filter(home -> home.contains("/") && !home.contains("FallbackHome")).map(ConsoleLarp::appOf);
+            return Stream.concat(there, only(LAUNCHERS, true).stream()).distinct()
+                    .filter(app -> !app.equals(APP) && !has("added", app) && !app.matches(".*(setup|provision).*")).toList();
+        }
+
+        /** The page of an app that is a home screen, or an empty text. */
+        String homeOf(String app) {
+            return Stream.of(get("homes").split("\\s+")).filter(home -> appOf(home).equals(app)).findFirst().orElse("");
+        }
+
+        /** The services of an app that may see the buttons. These names go into a command later, so nothing else gets through. */
+        List<String> servicesOf(String app) {
+            return Stream.of(get("services").split(":")).filter(name -> name.matches("[\\w.]+/[\\w.$]+") && appOf(name).equals(app)).toList();
+        }
+
+        /** It is a home screen because of a click on the Custom page. */
+        boolean isCustom(String app) {
+            return !app.isEmpty() && List.of(get("custom").split("\\s+")).contains(app);
+        }
+
         /** The user installed another home screen on this TV. That one is theirs, so we leave it alone. */
         boolean hasOwnHome() {
-            for (String home : get("homes").split("\\s+")) {
-                String app = home.replaceAll("/.*", "");
-                if (!app.equals(APP) && has("added", app)) return true;
-            }
-            return false;
+            return !isCustom(homeApp()) && addedHomes().stream().anyMatch(app -> !isCustom(app));
         }
 
         boolean isOn() {
@@ -335,7 +390,246 @@ public final class ConsoleLarp {
         }
     }
 
-    // ---- Finding a wallpaper. What goes wrong here is told to the user, so the texts of the exceptions are for them ----
+    /** "some.app/.Page" is a page of some.app. */
+    private static String appOf(String page) {
+        return page.replaceAll("/.*", "");
+    }
+
+    // ---- Home screens of others. What goes wrong here is told to the user, so the texts of the exceptions are for them ----
+
+    /** Those that were added or taken from a TV. Each has a folder with the app, its name and its picture. */
+    private static final File APPS = new File(System.getProperty("user.home"), ".console-larp/apps");
+
+    /**
+     * A home screen on the Custom page.
+     *
+     * @param saved whether it is on this computer, so it can be put on a TV
+     * @param onTv  whether the chosen TV has it
+     * @param builtIn whether that TV came with it, then it cannot be deleted there
+     * @param photo when its photo was taken, or 0 when there is none yet
+     */
+    record Own(String id, String name, boolean saved, boolean onTv, boolean builtIn, long photo) {
+        static Own of(String id, boolean onTv, boolean builtIn) {
+            File folder = new File(APPS, id);
+            try {
+                return new Own(id, Files.readString(new File(folder, "name").toPath()), true, onTv, builtIn, new File(folder, "photo.png").lastModified());
+            } catch (IOException e) {
+                // A TV does not tell the names of its apps, only the app itself knows it
+                String name = id.equals(LAUNCHERS.get(0)) ? "Google TV Home" : id.equals(LAUNCHERS.get(1)) ? "Android TV Home" : id;
+                return new Own(id, name, false, onTv, builtIn, 0);
+            }
+        }
+
+        boolean canBeDeleted() {
+            return onTv && !builtIn;
+        }
+
+        File file(String name) {
+            return new File(new File(APPS, id), name);
+        }
+
+        /** Big apps come in several parts, all of them are needed. */
+        File[] parts() {
+            File[] parts = new File(APPS, id).listFiles((folder, name) -> name.endsWith(".apk"));
+            return parts == null ? new File[0] : parts;
+        }
+    }
+
+    /** The ones on this computer and the ones on the TV. */
+    static List<Own> ownApps(Look look) {
+        List<String> added = look == null ? List.of() : look.addedHomes(), builtIn = look == null ? List.of() : look.builtInHomes();
+        TreeSet<String> ids = new TreeSet<>(added);
+        ids.addAll(builtIn);
+        String[] folders = APPS.list((all, name) -> new File(APPS, name + "/name").isFile());
+        if (folders != null) ids.addAll(List.of(folders));
+        return ids.stream().map(id -> Own.of(id, added.contains(id) || builtIn.contains(id), builtIn.contains(id))).toList();
+    }
+
+    /** An empty folder for an app that is not complete yet. */
+    private static File newFolder() throws IOException {
+        File folder = new File(APPS, "new");
+        empty(folder);
+        return Files.createDirectories(folder.toPath()).toFile();
+    }
+
+    /** Deletes the folder of an app. There are only files in it. */
+    private static void empty(File folder) throws IOException {
+        File[] files = folder.listFiles();
+        if (files == null) return;
+        for (File file : files) Files.delete(file.toPath());
+        Files.delete(folder.toPath());
+    }
+
+    /** The name is written last, so a folder with a name is complete. */
+    private static void keep(File folder, Apk apk, BufferedImage picture) throws IOException {
+        ImageIO.write(picture, "png", new File(folder, "drawn.png"));
+        File place = new File(APPS, apk.id), services = new File(place, "services"), copy = new File(folder, "services");
+        // A newer APK from the plus knows nothing about the buttons, so it keeps what the older one had
+        if (services.isFile() && !copy.isFile()) Files.copy(services.toPath(), copy.toPath());
+        empty(place);
+        Files.move(folder.toPath(), place.toPath());
+        Files.writeString(new File(place, "name").toPath(), apk.name);
+    }
+
+    /**
+     * What an APK tells about itself. Android packs that into a form of its own, and this reads just enough of it.
+     *
+     * @param icon the best picture that stands for it, or an empty text
+     */
+    record Apk(String id, String name, int version, boolean isHome, String icon) {
+        private static final int LABEL = 0x01010001, ICON = 0x01010002, NAME = 0x01010003, VERSION = 0x0101021b, BANNER = 0x010103f2;
+        private static final int TEXTS = 0x1, ELEMENT = 0x102, NUMBERS = 0x180, PACKAGE = 0x200, ENTRIES = 0x201;
+
+        static Apk read(File file) throws IOException {
+            try (ZipFile zip = new ZipFile(file)) {
+                ByteBuffer data = unpack(zip, "AndroidManifest.xml"), table = unpack(zip, "resources.arsc");
+                String[] texts = {}, names = table.capacity() == 0 ? texts : texts(table, 12);
+                String id = "", name = "", banner = "", icon = "";
+                int version = 0, numbers = 0, known = 0;
+                boolean home = false, asks = false;
+                for (int at = 8; at < data.capacity(); at = next(data, at)) {
+                    int kind = data.getShort(at);
+                    if (kind == TEXTS) texts = texts(data, at);
+                    if (kind == NUMBERS) {
+                        numbers = at + 8;
+                        known = data.getInt(at + 4) / 4 - 2;
+                    }
+                    if (kind != ELEMENT) continue;
+                    String tag = texts[data.getInt(at + 20)];
+                    // Some apps only ask which home screens there are, they do that in an "intent"
+                    if (tag.startsWith("intent")) asks = tag.equals("intent");
+                    int first = at + 16 + data.getShort(at + 24), size = data.getShort(at + 26);
+                    for (int i = 0; i < data.getShort(at + 28); i++) {
+                        int word = data.getInt(first + i * size + 4), type = data.get(first + i * size + 15), value = data.getInt(first + i * size + 16);
+                        int number = word < known ? data.getInt(numbers + 4 * word) : 0;
+                        String text = type == 3 ? texts[value] : "";
+                        if (tag.equals("manifest") && texts[word].equals("package")) id = text;
+                        if (tag.equals("manifest") && number == VERSION) version = value;
+                        if (tag.equals("category") && number == NAME && text.equals("android.intent.category.HOME")) home |= !asks;
+                        if (!tag.equals("application")) continue;
+                        if (number == LABEL) name = type == 1 ? find(table, names, value, false, 0) : text;
+                        if (number == ICON && type == 1) icon = find(table, names, value, true, 0);
+                        if (number == BANNER && type == 1) banner = find(table, names, value, true, 0);
+                    }
+                }
+                // It becomes the name of a folder and a part of commands for the TV
+                if (!id.matches("[A-Za-z]\\w*(\\.[A-Za-z]\\w*)+")) throw new IllegalArgumentException();
+                return new Apk(id, name.isBlank() ? id : name.strip().replaceAll("\\s+", " "), version, home, banner.isEmpty() ? icon : banner);
+            } catch (RuntimeException | ZipException e) {
+                throw new IOException("This file is not an app for Android.");
+            }
+        }
+
+        private static ByteBuffer unpack(ZipFile zip, String name) throws IOException {
+            ZipEntry entry = zip.getEntry(name);
+            byte[] bytes = entry == null ? new byte[0] : zip.getInputStream(entry).readAllBytes();
+            return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        }
+
+        /** Both files are a row of parts, and each part begins with its kind and its size. */
+        private static int next(ByteBuffer data, int at) {
+            int size = data.getInt(at + 4);
+            if (size < 8) throw new IllegalArgumentException();
+            return at + size;
+        }
+
+        /** The texts of a file are all in one place, everything else only has their numbers. */
+        private static String[] texts(ByteBuffer data, int start) {
+            int count = data.getInt(start + 8), begin = start + data.getInt(start + 20);
+            if (count > data.capacity() / 4) throw new IllegalArgumentException();
+            boolean narrow = (data.getInt(start + 16) & 0x100) != 0;
+            String[] texts = new String[count];
+            for (int i = 0; i < count; i++) {
+                int at = begin + data.getInt(start + 28 + 4 * i), letters = narrow ? data.get(at) : data.getShort(at);
+                if (narrow) {
+                    at += letters < 0 ? 2 : 1; // How many letters, and after that how many bytes
+                    int bytes = data.get(at++);
+                    if (bytes < 0) bytes = (bytes & 0x7F) << 8 | data.get(at++) & 0xFF;
+                    texts[i] = new String(data.array(), at, bytes, StandardCharsets.UTF_8);
+                } else {
+                    if (letters < 0) letters = (letters & 0x7FFF) << 16 | data.getShort(at += 2) & 0xFFFF;
+                    texts[i] = new String(data.array(), at + 2, 2 * letters, StandardCharsets.UTF_16LE);
+                }
+            }
+            return texts;
+        }
+
+        /** What stands behind a number: the text without a language, or the sharpest picture that Java can open. */
+        private static String find(ByteBuffer data, String[] texts, int wanted, boolean picture, int deep) {
+            String best = "";
+            int most = -1;
+            for (int pack = next(data, 12); deep < 9 && pack < data.capacity(); pack = next(data, pack)) {
+                if (data.getShort(pack) != PACKAGE || data.getInt(pack + 8) != wanted >>> 24) continue;
+                for (int at = pack + data.getShort(pack + 2); at < next(data, pack); at = next(data, at)) {
+                    if (data.getShort(at) != ENTRIES || data.get(at + 8) != (byte) (wanted >> 16)) continue;
+                    int entry = entry(data, at, wanted & 0xFFFF);
+                    if (entry < 0 || (data.getShort(entry + 2) & 1) != 0) continue; // Not in this one, or a whole list
+                    boolean small = (data.getShort(entry + 2) & 8) != 0;
+                    int value = small ? entry : entry + data.getShort(entry);
+                    int type = small ? data.get(entry + 3) : data.get(value + 3), number = data.getInt(value + 4);
+                    String found = type == 3 ? texts[number] : type == 1 ? find(data, texts, number, picture, deep + 1) : "";
+                    if (found.isEmpty() || picture && ending(found).isEmpty()) continue;
+                    int dense = data.getShort(at + 34) & 0xFFFF, language = data.getShort(at + 28);
+                    int good = picture ? dense > 1000 ? 1 : dense : language == 0 ? 1 : 0;
+                    if (good <= most) continue;
+                    most = good;
+                    best = found;
+                }
+            }
+            return best;
+        }
+
+        /** Where an entry begins, there are three ways to write that down. */
+        private static int entry(ByteBuffer data, int at, int wanted) {
+            int count = data.getInt(at + 12), list = at + data.getShort(at + 2), offset = -1;
+            switch (data.get(at + 9) & 3) {
+                case 0 -> offset = wanted < count ? data.getInt(list + 4 * wanted) : -1;
+                case 2 -> offset = wanted < count && data.getShort(list + 2 * wanted) != -1 ? 4 * (data.getShort(list + 2 * wanted) & 0xFFFF) : -1;
+                default -> {
+                    for (int i = 0; i < count; i++) {
+                        if ((data.getShort(list + 4 * i) & 0xFFFF) == wanted) offset = 4 * (data.getShort(list + 4 * i + 2) & 0xFFFF);
+                    }
+                }
+            }
+            return offset < 0 ? -1 : at + data.getInt(at + 16) + offset;
+        }
+
+        /**
+         * The biggest wide picture in it. In a home screen that mostly is its wallpaper.
+         * shortcut: Java cannot open webp, so an app with only those gets a plain colour until there is a photo
+         */
+        static BufferedImage wallpaper(File file) throws IOException {
+            try (ZipFile zip = new ZipFile(file)) {
+                List<? extends ZipEntry> pictures = zip.stream()
+                        .filter(entry -> entry.getName().matches("(?i).*(?<!\\.9)\\.(png|jpe?g)") && entry.getSize() > 30_000 && entry.getSize() < 30_000_000)
+                        .sorted(Comparator.comparingLong(ZipEntry::getSize).reversed()).limit(12).toList();
+                for (ZipEntry entry : pictures) {
+                    BufferedImage picture = open(zip, entry);
+                    if (picture == null || picture.getWidth() < 640) continue;
+                    double shape = (double) picture.getWidth() / picture.getHeight();
+                    if (shape > 1.3 && shape < 2.4) return picture;
+                }
+                return null;
+            }
+        }
+
+        static BufferedImage open(ZipFile zip, ZipEntry entry) {
+            try (InputStream from = zip.getInputStream(entry)) {
+                return ImageIO.read(from);
+            } catch (IOException | RuntimeException e) {
+                return null;
+            }
+        }
+
+        BufferedImage icon(File file) throws IOException {
+            try (ZipFile zip = new ZipFile(file)) {
+                ZipEntry entry = zip.getEntry(icon);
+                return entry == null ? null : open(zip, entry);
+            }
+        }
+    }
+
+    // ---- Finding a wallpaper, the texts of the exceptions are for the user here too ----
 
     /** What a TV can show, and what a website calls it. */
     private static final Map<String, String> KINDS = Map.of("image/jpeg", "jpg", "image/png", "png", "image/gif", "gif");
@@ -549,7 +843,10 @@ public final class ConsoleLarp {
     /** One page for each category, only the chosen one is seen. */
     private final JPanel shelf = clear(new JPanel(new CardLayout()));
     private final List<Tab> tabs = new ArrayList<>();
-    /** The key of the version that the TV showed the last time. */
+    private OwnPage own;
+    /** Whether the TV has our app and is ready. */
+    private boolean usable;
+    /** The key of the version that the TV showed the last time, or its home screen from the Custom page. */
     private String shownBefore = "";
     private final Switch power = new Switch("Console Larp"), noAds = new Switch("Remove ads");
     /** The line at the bottom, in a small window it takes two rows. */
@@ -568,10 +865,10 @@ public final class ConsoleLarp {
     private final Wallpaper wallpaper;
 
     ConsoleLarp() {
-        Flat help = new Flat("Help"), connect = new Flat("Connect"), own = new Flat("Wallpaper");
+        Flat help = new Flat("Help"), connect = new Flat("Connect"), behind = new Flat("Wallpaper");
         wallpaper = new Wallpaper();
-        own.setToolTipText("Your own picture or GIF behind the menu");
-        own.addActionListener(e -> wallpaper.open());
+        behind.setToolTipText("Your own picture or GIF behind the menu");
+        behind.addActionListener(e -> wallpaper.open());
         help.setToolTipText("How to connect a TV");
         help.addActionListener(e -> turnTo("help"));
         connect.addActionListener(e -> connect(address.getText()));
@@ -588,19 +885,19 @@ public final class ConsoleLarp {
         tvs.add(other, BorderLayout.EAST);
 
         JPanel categories = clear(new JPanel(new GridLayout(0, 1, 0, 2)));
-        for (Category category : CATEGORIES) {
-            Page page = new Page(category.versions);
-            Tab tab = new Tab(category.name, page);
+        for (Category category : CATEGORIES) tabs.add(new Tab(category.name, new Page(category.versions)));
+        own = new OwnPage();
+        tabs.add(new Tab("Custom", own));
+        for (Tab tab : tabs) {
             tab.addActionListener(e -> open(tab));
-            tabs.add(tab);
             categories.add(tab);
-            shelf.add(page, category.name);
+            shelf.add(tab.page, tab.getText());
         }
         open(tabs.get(0));
 
         power.addActionListener(e -> {
             power.on = !power.on;
-            click(power.on ? this::turnOn : this::turnOff);
+            click(power.on ? this::turnOn : () -> turnOff(""));
         });
         noAds.addActionListener(e -> {
             noAds.on = !noAds.on;
@@ -624,7 +921,7 @@ public final class ConsoleLarp {
         JPanel buttons = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
         buttons.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, -10));
         buttons.add(install);
-        buttons.add(own);
+        buttons.add(behind);
         buttons.add(help);
         JPanel line = clear(new JPanel(new BorderLayout(16, 0)));
         line.setBorder(BorderFactory.createEmptyBorder(0, Tile.EDGE, 0, Tile.EDGE));
@@ -657,12 +954,12 @@ public final class ConsoleLarp {
         content.repaint();
     }
 
-    /** @param onTv the key of the version that the TV shows, or an empty text */
-    private void mark(boolean usable, String onTv) {
+    /** @param onTv the key of the version that the TV shows, the id of a home screen from the Custom page, or an empty text */
+    private void mark(String onTv) {
         for (Tab tab : tabs) {
             tab.show(usable, onTv);
-            // Only when it is a new one, or else nobody could look at the other categories
-            if (tab.onTv && !onTv.equals(shownBefore)) open(tab);
+            // Only when it is a new one, or else nobody could look at the other categories. The normal Android TV is nothing new
+            if (tab.onTv && !onTv.equals(shownBefore) && !own.isBuiltIn(onTv)) open(tab);
         }
         shownBefore = onTv;
     }
@@ -728,9 +1025,13 @@ public final class ConsoleLarp {
             tvRow.revalidate();
             tvRow.repaint();
         }
-        boolean ready = look != null, usable = ready && look.installed() && !tooOld, on = ready && look.isOn();
-        mark(usable, usable && on ? look.style() : "");
+        boolean ready = look != null, on = ready && look.isOn();
+        usable = ready && look.installed() && !tooOld;
+        String home = ready ? look.homeApp() : "";
+        own.fill(ownApps(look), ready);
+        mark(on ? usable ? look.style() : "" : home);
         boolean ownHome = ready && look.hasOwnHome();
+        on |= ready && look.isCustom(home);
         power.set(usable || on, on, on ? "Off: the normal Android TV comes back."
                 : ownHome ? "On: Console Larp opens, your home screen stays." : "On: Console Larp becomes the home screen.");
         if (ready && look.adsAreOff()) {
@@ -866,13 +1167,13 @@ public final class ConsoleLarp {
             this.page = page;
             setHorizontalAlignment(SwingConstants.LEFT);
             setFont(normal.deriveFont(18f));
-            // Five of these have to fit above the switches in the smallest window
-            setBorder(BorderFactory.createEmptyBorder(7, 16, 7, 60));
+            // Six of these have to fit above the switches in the smallest window
+            setBorder(BorderFactory.createEmptyBorder(5, 16, 5, 60));
         }
 
         void show(boolean usable, String key) {
             onTv = page.show(usable, key);
-            getAccessibleContext().setAccessibleDescription(page.tiles.size() + " menus" + (onTv ? ", on the TV" : ""));
+            getAccessibleContext().setAccessibleDescription(page.count() + " menus" + (onTv ? ", on the TV" : ""));
         }
 
         @Override
@@ -882,7 +1183,7 @@ public final class ConsoleLarp {
             canvas.fill(round(0, 0, getWidth(), getHeight(), 14));
             canvas.setFont(normal.deriveFont(15f));
             canvas.setColor(GREY);
-            String count = String.valueOf(page.tiles.size());
+            String count = String.valueOf(page.count());
             int left = getWidth() - 16 - canvas.getFontMetrics().stringWidth(count);
             canvas.drawString(count, left, getBaseline(getWidth(), getHeight()));
             if (onTv) {
@@ -895,10 +1196,11 @@ public final class ConsoleLarp {
     }
 
     /** All menus of a category side by side. */
-    private final class Page extends JPanel {
-        private static final int GAP = 14, MOST_WIDE = 640;
+    private class Page extends JPanel {
+        private static final int GAP = 14;
         private final List<Tile> tiles = new ArrayList<>();
-        private final int below;
+        /** Room under the pictures, and how wide one may get when there are only a few. */
+        int below, mostWide = 640;
 
         Page(List<Version> versions) {
             super(null);
@@ -913,6 +1215,10 @@ public final class ConsoleLarp {
             setPreferredSize(new Dimension(3 * 330 + 2 * GAP, 2 * (330 * 9 / 16 + below) + GAP));
         }
 
+        int count() {
+            return tiles.size();
+        }
+
         boolean show(boolean usable, String onTv) {
             boolean here = false;
             for (Tile tile : tiles) here |= tile.show(usable, onTv);
@@ -922,18 +1228,305 @@ public final class ConsoleLarp {
         /** As many side by side as it takes to make the pictures as big as possible. */
         @Override
         public void doLayout() {
-            int count = tiles.size(), best = 1, wide = 0;
+            int count = getComponentCount(), best = 1, wide = 0;
             for (int across = 1; across <= count; across++) {
                 int down = (count + across - 1) / across;
                 int fits = Math.min((getWidth() + GAP) / across - GAP, ((getHeight() + GAP) / down - GAP - below) * 16 / 9);
-                if (fits <= wide) continue;
+                fits = Math.min(fits, mostWide);
+                if (fits < wide) continue;
                 wide = fits;
                 best = across;
             }
-            wide = Math.min(wide, MOST_WIDE);
             int high = wide * 9 / 16 + below;
-            for (int i = 0; i < count; i++) tiles.get(i).setBounds(i % best * (wide + GAP), i / best * (high + GAP), wide, high);
+            for (int i = 0; i < count; i++) getComponent(i).setBounds(i % best * (wide + GAP), i / best * (high + GAP), wide, high);
         }
+    }
+
+    /** The home screens of others, and a plus to add one. */
+    private final class OwnPage extends Page {
+        private final OwnTile plus = new OwnTile(null);
+        private List<Own> apps;
+        private boolean ready;
+
+        OwnPage() {
+            super(List.of());
+            below = OwnTile.WORDS_HIGH;
+            mostWide = 320;
+        }
+
+        boolean isBuiltIn(String id) {
+            return apps != null && apps.stream().anyMatch(app -> app.builtIn && app.id.equals(id));
+        }
+
+        /** New buttons only when something changed, otherwise a click could get lost. */
+        void fill(List<Own> apps, boolean ready) {
+            this.ready = ready;
+            if (apps.equals(this.apps)) return;
+            this.apps = apps;
+            removeAll();
+            for (Own app : apps) add(new OwnTile(app));
+            add(plus);
+            revalidate();
+        }
+
+        @Override
+        int count() {
+            return getComponentCount() - 1;
+        }
+
+        /** These need only a TV, not our app on it. */
+        @Override
+        boolean show(boolean usable, String onTv) {
+            boolean here = false;
+            for (Component tile : getComponents()) here |= ((OwnTile) tile).show(ready, onTv);
+            return here;
+        }
+    }
+
+    /** A home screen of somebody else with what can be done with it, or the plus. */
+    private final class OwnTile extends JPanel {
+        /** Room under the picture for the name and the buttons. */
+        private static final int WORDS_HIGH = 50, GAP = 8;
+        /** Null for the plus. */
+        private final Own app;
+        private final Face face = new Face();
+        /** The bin only opens the question, and is the way back while it is open. */
+        private final Pill get = new Pill(ARROW), bin = new Pill(BIN);
+        /** The question, on top of the picture: one button for each place where the app is. */
+        private final Place fromTv, fromPc;
+        private long asked;
+
+        OwnTile(Own app) {
+            super(null);
+            clear(this);
+            this.app = app;
+            fromTv = new Place(SCREEN, "Delete from the TV", app != null && app.saved ? "The copy on this PC stays" : "There is no other copy");
+            fromPc = new Place(LAPTOP, "Delete from this PC", app != null && app.onTv ? "It stays on the TV" : "There is no other copy");
+            // The first ones are on top, and the picture reaches below the buttons
+            for (Flat button : new Flat[]{fromTv, fromPc, get, bin, face}) add(button);
+            ask(false);
+            if (app == null) {
+                face.setText("Add an APK");
+                face.note = "A home screen app";
+                face.picture = new Fitted(sign(PLUS));
+                face.addActionListener(e -> addOwn());
+                return;
+            }
+            face.setText(app.name);
+            face.note = app.builtIn ? "Came with the TV" : !app.saved ? "Only on the TV" : app.onTv ? "On the TV and PC" : "Only on this PC";
+            if (app.saved && app.photo == 0) face.setToolTipText("Only a preview. A photo of the TV replaces it after a click.");
+            BufferedImage picture = app.saved ? open(app.file(app.photo > 0 ? "photo.png" : "drawn.png")) : null;
+            face.picture = new Fitted(picture == null ? sign(HOUSE) : picture);
+            face.addActionListener(e -> {
+                if (face.dark) ask(false);
+                else choose(app);
+            });
+            get.means("Get app", "Get app: copies it to this computer, so it can always come back");
+            get.addActionListener(e -> click(() -> get(app)));
+            bin.addActionListener(e -> {
+                if (face.dark && System.currentTimeMillis() - asked < 700) return; // A double click opens it too
+                boolean open = !face.dark;
+                // Only one question at a time
+                for (Component other : getParent().getComponents()) if (other instanceof OwnTile tile) tile.ask(false);
+                ask(open);
+            });
+            fromTv.addActionListener(e -> delete(() -> deleteFromTv(app)));
+            fromPc.addActionListener(e -> delete(() -> forget(app)));
+        }
+
+        /** Opens or closes the question where the app has to be deleted. */
+        private void ask(boolean open) {
+            face.dark = open;
+            asked = System.currentTimeMillis();
+            fromTv.setVisible(open && app.canBeDeleted());
+            fromPc.setVisible(open && app.saved);
+            get.setVisible(app != null && !app.saved && !open);
+            bin.setVisible(app != null && (app.saved || app.canBeDeleted()));
+            bin.icon = open ? null : BIN;
+            bin.write(open ? "Cancel" : "");
+            bin.means(open ? "Cancel" : "Delete", open ? null : "Delete it, first it asks from where");
+            revalidate();
+            repaint();
+        }
+
+        private void delete(Runnable job) {
+            ask(false);
+            click(job);
+        }
+
+        boolean show(boolean ready, String onTv) {
+            if (app == null) return false;
+            face.chosen = app.id.equals(onTv);
+            face.setEnabled(ready);
+            get.setEnabled(ready);
+            fromTv.setEnabled(ready);
+            return face.chosen;
+        }
+
+        @Override
+        public void doLayout() {
+            int right = getWidth() - Tile.EDGE;
+            // The name needs room too, so a small one has only the arrow
+            get.write(getWidth() > 290 ? "Get app" : "");
+            for (Pill button : new Pill[]{bin, get}) {
+                if (!button.isVisible()) continue;
+                int wide = button.getPreferredSize().width;
+                button.setBounds(right - wide, getWidth() * 9 / 16 + 9, wide, Pill.HIGH);
+                right -= wide + GAP;
+            }
+            face.end = right;
+            face.setBounds(0, 0, getWidth(), getWidth() * 9 / 16 + WORDS_HIGH);
+            // The question is in the middle of the picture
+            int count = (fromTv.isVisible() ? 1 : 0) + (fromPc.isVisible() ? 1 : 0), high = (getWidth() - 2 * Tile.EDGE) * 9 / 16;
+            int one = Math.min(54, (high - 3 * GAP) / 2), wide = Math.min(250, getWidth() - 2 * Tile.EDGE - 2 * GAP);
+            int top = Tile.EDGE + (high - count * one - (count - 1) * GAP) / 2;
+            for (Place button : new Place[]{fromTv, fromPc}) {
+                if (!button.isVisible()) continue;
+                button.setBounds((getWidth() - wide) / 2, top, wide, one);
+                top += one + GAP;
+            }
+        }
+    }
+
+    /** One answer to the question where an app has to be deleted, and what stays then. */
+    private final class Place extends Flat {
+        private final double[][] icon;
+        private final String more;
+
+        Place(double[][] icon, String text, String more) {
+            super(text);
+            this.icon = icon;
+            this.more = more;
+            getAccessibleContext().setAccessibleDescription(more);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D canvas = smooth(g);
+            if (!isEnabled()) canvas.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.35f));
+            // All of it gets red under the mouse, before that only the icon
+            canvas.setColor(isLit() ? RED : LIGHT_BOX);
+            canvas.fill(round(0, 0, getWidth(), getHeight(), 14));
+            canvas.setColor(RED);
+            canvas.fill(round(8, getHeight() / 2.0 - 16, 32, 32, 10));
+            canvas.setColor(TEXT);
+            canvas.setFont(normal.deriveFont(15f));
+            canvas.drawString(getText(), 50, getHeight() / 2f - 2);
+            canvas.setFont(normal.deriveFont(12.5f));
+            canvas.drawString(more, 50, getHeight() / 2f + 15);
+            canvas.translate(16, getHeight() / 2.0 - 8);
+            drawIcon(canvas, icon);
+            canvas.dispose();
+        }
+    }
+
+    /** A small round button with an icon, or with words, or with both when there is room. */
+    private final class Pill extends Flat {
+        private static final int HIGH = 34, ICON = 16;
+        /** Null for only words. */
+        private double[][] icon;
+
+        Pill(double[][] icon) {
+            super("");
+            this.icon = icon;
+            setFont(normal.deriveFont(15f));
+            write("");
+        }
+
+        void write(String words) {
+            setText(words);
+            setBorder(words.isEmpty() ? BorderFactory.createEmptyBorder(0, HIGH / 2, 0, HIGH / 2) : BorderFactory.createEmptyBorder(0, icon == null ? 15 : 37, 3, 15));
+            repaint();
+        }
+
+        /** For the ones who cannot see the icon, and for a mouse that waits on it. */
+        void means(String name, String more) {
+            getAccessibleContext().setAccessibleName(name);
+            setToolTipText(more);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            return new Dimension(super.getPreferredSize().width, HIGH);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D canvas = smooth(g);
+            if (!isEnabled()) canvas.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.35f));
+            canvas.setColor(isLit() ? LIGHT_BOX : BOX);
+            canvas.fill(round(0, 0, getWidth(), HIGH, HIGH));
+            canvas.setColor(TEXT);
+            canvas.translate(getText().isEmpty() ? (getWidth() - ICON) / 2.0 : 14, (HIGH - ICON) / 2.0);
+            if (icon != null) drawIcon(canvas, icon);
+            canvas.dispose();
+            getUI().paint(g, this);
+        }
+    }
+
+    private static BufferedImage open(File picture) {
+        try {
+            return ImageIO.read(picture);
+        } catch (IOException e) {
+            return null; // Deleted by hand, or half written
+        }
+    }
+
+    /** The icons of the Custom page, 16 x 16. Every row is one line from point to point. */
+    private static final double[][] PLUS = {{8, 0, 8, 16}, {0, 8, 16, 8}},
+            HOUSE = {{0, 8, 8, 0.8, 16, 8}, {2.5, 6, 2.5, 15.2, 13.5, 15.2, 13.5, 6}, {6.2, 15.2, 6.2, 10, 9.8, 10, 9.8, 15.2}},
+            SCREEN = {{0.8, 2.2, 15.2, 2.2, 15.2, 11.2, 0.8, 11.2, 0.8, 2.2}, {5, 14, 11, 14}},
+            LAPTOP = {{2.6, 10.4, 2.6, 2.8, 13.4, 2.8, 13.4, 10.4, 2.6, 10.4}, {0.6, 13.4, 15.4, 13.4}},
+            ARROW = {{8, 1.5, 8, 10}, {4.5, 6.7, 8, 10.2, 11.5, 6.7}, {2, 10.5, 2, 14.5, 14, 14.5, 14, 10.5}},
+            BIN = {{1.5, 4, 14.5, 4}, {5.5, 4, 5.5, 1.5, 10.5, 1.5, 10.5, 4}, {3, 4, 3.7, 14.5, 12.3, 14.5, 13, 4}, {6.5, 7.2, 6.5, 11.3}, {9.5, 7.2, 9.5, 11.3}};
+
+    private static void drawIcon(Graphics2D canvas, double[][] icon) {
+        canvas.setStroke(new BasicStroke(icon == PLUS || icon == HOUSE ? 1.2f : 1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        for (double[] line : icon) {
+            Path2D path = new Path2D.Double();
+            path.moveTo(line[0], line[1]);
+            for (int i = 2; i < line.length; i += 2) path.lineTo(line[i], line[i + 1]);
+            canvas.draw(path);
+        }
+    }
+
+    /** What stands in the place of a photo: an icon in the middle. */
+    private static BufferedImage sign(double[][] icon) {
+        BufferedImage picture = new BufferedImage(960, 540, BufferedImage.TYPE_INT_RGB);
+        Graphics2D canvas = smooth(picture.createGraphics());
+        canvas.setColor(BOX);
+        canvas.fillRect(0, 0, 960, 540);
+        canvas.setColor(GREY);
+        canvas.translate(400, 190);
+        canvas.scale(10, 10);
+        drawIcon(canvas, icon);
+        canvas.dispose();
+        return picture;
+    }
+
+    /** How an app will look, about: its wallpaper with its icon. Without these only its name, until there is a photo. */
+    private BufferedImage drawn(BufferedImage wallpaper, BufferedImage icon, String name) {
+        BufferedImage picture = new BufferedImage(960, 540, BufferedImage.TYPE_INT_RGB);
+        Graphics2D canvas = smooth(picture.createGraphics());
+        canvas.setColor(LIGHT_BOX);
+        canvas.fillRect(0, 0, 960, 540);
+        if (wallpaper != null) {
+            float[] place = cover(wallpaper.getWidth(), wallpaper.getHeight(), 960, 540, 0);
+            canvas.drawImage(wallpaper, (int) place[0], (int) place[1], (int) Math.ceil(place[2]), (int) Math.ceil(place[3]), null);
+        }
+        if (icon != null) {
+            double size = Math.min(320.0 / icon.getWidth(), 180.0 / icon.getHeight());
+            int wide = (int) (icon.getWidth() * size), high = (int) (icon.getHeight() * size);
+            canvas.drawImage(icon, (960 - wide) / 2, (540 - high) / 2, wide, high, null);
+        } else if (wallpaper == null) {
+            canvas.setColor(TEXT);
+            canvas.setFont(thin.deriveFont(72f));
+            float wide = canvas.getFontMetrics().stringWidth(name);
+            if (wide > 860) canvas.setFont(thin.deriveFont(72 * 860 / wide));
+            canvas.drawString(name, (960 - canvas.getFontMetrics().stringWidth(name)) / 2f, 292);
+        }
+        canvas.dispose();
+        return picture;
     }
 
     /** One menu: its picture, its name, and a row of dots when it has more colours. */
@@ -971,6 +1564,7 @@ public final class ConsoleLarp {
         private void turnTo(Version version) {
             if (version.equals(face.version)) return;
             face.version = version;
+            face.note = version.note;
             face.setText(version.title);
             face.getAccessibleContext().setAccessibleName((version.title + " " + version.note).strip());
             face.picture = new Fitted(picture("pictures/" + version.style + "-" + version.colour + ".jpg"));
@@ -988,7 +1582,13 @@ public final class ConsoleLarp {
 
     /** The picture and the name of a menu. */
     private final class Face extends Flat {
+        /** Null on the Custom page. */
         private Version version;
+        /** Where the buttons of the Custom page begin. */
+        private int end;
+        /** While a question lies over the picture. */
+        private boolean dark;
+        private String note = "";
         private Fitted picture;
 
         Face() {
@@ -1003,18 +1603,27 @@ public final class ConsoleLarp {
             canvas.setPaint(new TexturePaint(picture.at((int) Math.ceil(wide * canvas.getTransform().getScaleX())),
                     new Rectangle2D.Float(edge, edge, wide, high)));
             canvas.fill(round(edge, edge, wide, high, 12));
+            if (dark) {
+                canvas.setColor(new Color(0, 0, 0, 215));
+                canvas.fill(round(edge, edge, wide, high, 12));
+            }
             if (chosen || isLit()) {
                 canvas.setColor(chosen ? FRAME : GREY);
                 canvas.setStroke(new BasicStroke(chosen ? 3.5f : 2));
                 canvas.draw(round(edge - 1.5, edge - 1.5, wide + 3, high + 3, 14));
             }
+            if (version == null) {
+                drawTwoLines(canvas, edge + 2, edge + high);
+                canvas.dispose();
+                return;
+            }
             float line = edge + high + 24, end = edge + 2;
             canvas.setFont(normal.deriveFont(Math.max(14, Math.min(18, wide / 18))));
             // Smaller letters rather than a name without its end
-            float needed = canvas.getFontMetrics().stringWidth(getText() + " " + version.note) + 4;
+            float needed = canvas.getFontMetrics().stringWidth(getText() + " " + note) + 4;
             if (needed > wide) canvas.setFont(canvas.getFont().deriveFont(canvas.getFont().getSize2D() * wide / needed));
-            for (String words : new String[]{getText(), version.note}) {
-                canvas.setColor(words.equals(version.note) ? GREY : TEXT);
+            for (String words : new String[]{getText(), note}) {
+                canvas.setColor(words.equals(note) ? GREY : TEXT);
                 canvas.drawString(words, end, line);
                 end += canvas.getFontMetrics().stringWidth(words + " ");
             }
@@ -1026,6 +1635,26 @@ public final class ConsoleLarp {
                 if (place > end + 6) canvas.drawString(on, place, line);
             }
             canvas.dispose();
+        }
+
+        /** The Custom page has buttons on the right, so what the TV does with the app is below its name. */
+        private void drawTwoLines(Graphics2D canvas, float left, float top) {
+            canvas.setFont(normal.deriveFont(17f));
+            canvas.setColor(TEXT);
+            canvas.drawString(fitting(getText(), canvas, end - left), left, top + 23);
+            canvas.setFont(normal.deriveFont(14f));
+            canvas.setColor(chosen ? GREEN : GREY);
+            canvas.drawString(fitting(chosen ? "In use" : note, canvas, end - left), left, top + 42);
+        }
+
+        /** Smaller letters when there is not enough room, and when that is not enough either only the beginning. */
+        private String fitting(String words, Graphics2D canvas, float room) {
+            float needed = canvas.getFontMetrics().stringWidth(words) + 2;
+            if (needed <= room) return words;
+            canvas.setFont(canvas.getFont().deriveFont(Math.max(13, canvas.getFont().getSize2D() * room / needed)));
+            String part = words;
+            while (!part.isEmpty() && canvas.getFontMetrics().stringWidth(part + "...") > room) part = part.substring(0, part.length() - 1);
+            return canvas.getFontMetrics().stringWidth(words) <= room ? words : part + "...";
         }
     }
 
@@ -1242,26 +1871,13 @@ public final class ConsoleLarp {
         }
 
         private void choose() {
-            if (!WINDOWS) {
-                ask();
-                return;
-            }
             work("Choose it in the other window...", () -> {
-                String path = run(3600, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "choose.ps1");
+                String path = askForFile("Choose a picture or a GIF", "Pictures and GIFs", "jpg", "jpeg", "png", "gif");
                 SwingUtilities.invokeLater(() -> {
                     stop("");
-                    if (new File(path).isFile()) load(path);
-                    else if (!path.equals("-")) ask(); // That window did not open
+                    load(path);
                 });
             });
-        }
-
-        /** The window of Java. It looks good on a Mac and on Linux. */
-        private void ask() {
-            FileDialog dialog = new FileDialog((Frame) SwingUtilities.getWindowAncestor(this), "Choose a picture or a GIF");
-            dialog.setFilenameFilter((folder, name) -> !ending(name).isEmpty());
-            dialog.setVisible(true);
-            if (dialog.getFile() != null) load(new File(dialog.getDirectory(), dialog.getFile()).getPath());
         }
 
         void load(String wish) {
@@ -1431,10 +2047,229 @@ public final class ConsoleLarp {
         }
     }
 
+    /**
+     * Opens a window to choose a file and waits for it, so this may not run on the thread of our window.
+     *
+     * @return the path, or an empty text when nobody chose one
+     */
+    private String askForFile(String title, String kind, String... endings) {
+        if (WINDOWS) {
+            String path = run(3600, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "choose.ps1",
+                    title, kind + "|*." + String.join(";*.", endings));
+            if (path.equals("-")) return "";
+            if (new File(path).isFile()) return path;
+        }
+        // The window of Java. It looks good on a Mac and on Linux, and on Windows it is there when the other one did not open
+        FileDialog dialog = new FileDialog((Frame) SwingUtilities.getWindowAncestor(pages), title);
+        dialog.setFilenameFilter((folder, name) -> List.of(endings).contains(name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT)));
+        dialog.setVisible(true);
+        return dialog.getFile() == null ? "" : new File(dialog.getDirectory(), dialog.getFile()).getPath();
+    }
+
     // ---- What a click does ----
 
+    /** The plus on the Custom page. */
+    private void addOwn() {
+        own.plus.face.setEnabled(false); // One window is enough
+        CompletableFuture.supplyAsync(() -> askForFile("Choose a home screen app", "Apps for Android (APK)", "apk")).whenComplete((path, problem) ->
+                SwingUtilities.invokeLater(() -> {
+                    own.plus.face.setEnabled(true);
+                    if (path != null && !path.isEmpty()) click(() -> add(new File(path)));
+                }));
+    }
+
+    private void add(File file) {
+        try {
+            Apk apk = Apk.read(file);
+            if (apk.id.equals(APP)) throw new IOException("This is Console Larp itself. Its menus are in the other categories.");
+            if (!apk.isHome) throw new IOException(apk.name + " is not a home screen, so it cannot change how the TV looks.");
+            File folder = newFolder();
+            Files.copy(file.toPath(), new File(folder, "base.apk").toPath());
+            keep(folder, apk, drawn(Apk.wallpaper(file), apk.icon(file), apk.name));
+            notice(apk.name + " is here now. Click its picture to put it on the TV.");
+        } catch (IOException e) {
+            notice(e instanceof FileSystemException ? "It could not be saved on this computer. " + e.getMessage() : e.getMessage());
+        }
+    }
+
+    private void choose(Own app) {
+        mark(app.id);
+        wanted = app;
+        click(() -> {
+            if (wanted == app) showOwn(app);
+        });
+    }
+
+    /** Puts a home screen on the TV when it is not there yet or an older one is, and makes it the one that Home opens. */
+    private void showOwn(Own app) {
+        Look tv = ask();
+        boolean there = tv.has("all", app.id);
+        try {
+            // The one that the TV came with stays as it is, also when the copy is from a newer TV
+            if (app.saved && (!there || !app.builtIn && Apk.read(app.file("base.apk")).version > versionOnTv(app.id))) {
+                SwingUtilities.invokeLater(() -> say("Copying " + app.name + " to the TV..."));
+                if (!put(app.parts())) {
+                    // What "Delete from TV" left there only fits the same app, and not an older one
+                    if (!there && notice.matches("(?s).*INSTALL_FAILED_(VERSION_DOWNGRADE|UPDATE_INCOMPATIBLE).*")) {
+                        notice("The TV has the settings of another " + app.name + ". Delete it from the PC, that removes them, and add it again.");
+                    }
+                    return;
+                }
+                if (!there) allowButtons(app);
+            }
+        } catch (IOException e) {
+            notice(e.getMessage());
+            return;
+        }
+        // Our menu switches the one of Google off, see makeHome
+        if (tv.has("off", app.id)) shell("pm enable " + app.id);
+        if (!openOwn(app)) {
+            notice("The TV did not open " + app.name + ". Look at it, maybe it asks something.");
+            return;
+        }
+        // One that was the home screen already belongs to the user, see hasOwnHome
+        if (!there || !tv.homeApp().equals(app.id)) {
+            if (!app.builtIn && !tv.isCustom(app.id)) shell("echo '" + tv.get("custom") + " " + app.id + "' > " + CUSTOM_FILE);
+            // With what was there before it was installed, because after that Android wants to ask which one to use
+            makeHome(tv, ask().homeOf(app.id));
+        }
+        // It needs some seconds until everything is there, and nobody has to wait for that
+        worker.schedule(() -> {
+            if (clicks.get() == 0 && ask().onScreen(app.id)) photograph(app);
+        }, 5, TimeUnit.SECONDS);
+    }
+
+    /** Writes down which services of an app may see the buttons, because Android forgets that when the app is deleted. */
+    private static void keepButtons(File folder, Look tv, String app) throws IOException {
+        // Without an answer the old list is better than an empty one
+        if (tv.started()) Files.write(new File(folder, "services").toPath(), tv.servicesOf(app));
+    }
+
+    /** An app that could see the buttons before may do it again. The services of other apps stay as they are. */
+    private void allowButtons(Own app) throws IOException {
+        File file = app.file("services");
+        if (!file.isFile()) return;
+        List<String> names = new Look("services=" + String.join(":", Files.readAllLines(file.toPath()))).servicesOf(app.id);
+        if (names.isEmpty()) return;
+        String wish = "'" + String.join(":", names) + "'";
+        shell("s=$(settings get secure " + SERVICES + "); case $s in null|'') s=" + wish + ";; *) s=$s:" + wish + ";; esac"
+                + "; settings put secure " + SERVICES + " $s; settings put secure accessibility_enabled 1");
+        if (!ask().servicesOf(app.id).containsAll(names)) {
+            notice("The TV did not allow the buttons of " + app.name + ". Switch it on there in Settings, Accessibility.");
+        }
+    }
+
+    private int versionOnTv(String app) {
+        Matcher version = Pattern.compile("versionCode=(\\d+)").matcher(shell("dumpsys package " + app + " | grep -m 1 versionCode="));
+        return version.find() ? Integer.parseInt(version.group(1)) : 0;
+    }
+
+    /** Says whether it is really on the screen. */
+    private boolean openOwn(Own app) {
+        Look tv = ask();
+        if (tv.asleep()) shell("input keyevent KEYCODE_WAKEUP");
+        if (tv.homeOf(app.id).isEmpty()) return false; // It is switched off, or Android does not take it as a home screen
+        shell("am start " + HOME + " -n '" + tv.homeOf(app.id) + "'");
+        for (int i = 0; i < 40 && !tv.onScreen(app.id); i++) {
+            pause(200);
+            tv = ask();
+        }
+        return tv.onScreen(app.id);
+    }
+
+    /** What the TV shows now becomes the picture of an app. It only stays on this computer. */
+    private void photograph(Own app) {
+        String onTv = "/data/local/tmp/console-larp.png";
+        File file = app.file("new.png");
+        if (!app.file("name").isFile()) return; // Only the ones that are saved here have a place for it
+        shell("screencap -p " + onTv);
+        adb(30, "-s", used, "pull", onTv, file.getPath());
+        shell("rm -f " + onTv);
+        BufferedImage photo = open(file);
+        try {
+            if (photo != null) ImageIO.write(drawn(photo, null, ""), "png", app.file("photo.png"));
+            Files.deleteIfExists(file.toPath());
+        } catch (IOException e) {
+            notice("The picture of " + app.name + " could not be saved. " + e.getMessage());
+        }
+    }
+
+    /** Copies an app from the TV to this computer, and takes a photo of it there. */
+    private void get(Own app) {
+        SwingUtilities.invokeLater(() -> say("Copying " + app.name + " from the TV, and then a photo of it..."));
+        try {
+            File folder = newFolder();
+            for (String line : shell("pm path " + app.id).split("\\R")) {
+                String path = line.replaceFirst("^package:", ""), name = path.substring(path.lastIndexOf('/') + 1);
+                if (!name.matches("[\\w.-]+\\.apk")) throw new IOException("The TV does not say where " + app.name + " is.");
+                if (folder.list().length == 0) name = "base.apk"; // The first one, it has another name when the TV came with it
+                String answer = adb(900, "-s", used, "pull", path, new File(folder, name).getPath());
+                if (!shell("stat -c %s '" + path + "'").equals(String.valueOf(new File(folder, name).length()))) {
+                    throw new IOException("It could not be copied from the TV. " + lastLine(answer));
+                }
+            }
+            File file = new File(folder, "base.apk");
+            Apk apk = Apk.read(file);
+            keepButtons(folder, ask(), app.id);
+            keep(folder, apk, drawn(Apk.wallpaper(file), apk.icon(file), apk.name));
+        } catch (IOException e) {
+            notice(e instanceof FileSystemException ? "It could not be saved on this computer. " + e.getMessage() : e.getMessage());
+            return;
+        }
+        boolean there = ask().onScreen(app.id), open = there || openOwn(app);
+        if (open && !there) pause(5000);
+        // Only the copy knows the real name
+        notice(Own.of(app.id, true, app.builtIn).name + " is saved on this PC now.");
+        if (open) photograph(app);
+        if (!there) shell("am start " + HOME);
+    }
+
+    private void deleteFromTv(Own app) {
+        try {
+            if (app.saved) keepButtons(new File(APPS, app.id), ask(), app.id);
+        } catch (IOException e) {
+            notice(app.name + " is still on the TV, because the job of its buttons could not be saved here. " + e.getMessage());
+            return;
+        }
+        // The TV needs another home screen before this one goes
+        if (ask().homeApp().equals(app.id)) turnOff(app.id);
+        if (ask().homeApp().equals(app.id)) {
+            notice("The TV has no other home screen, so " + app.name + " has to stay.");
+            return;
+        }
+        // -k leaves its settings and permissions there. They fit again when the same app comes back, "forget" removes them
+        String answer = adb(60, "-s", used, "shell", "pm uninstall " + (app.saved ? "-k " : "") + app.id);
+        Look tv = ask();
+        if (!tv.started()) return; // It does not answer any more, and that is what the user gets to read
+        if (tv.has("all", app.id)) {
+            notice("The TV does not allow this. " + lastLine(answer));
+            return;
+        }
+        List<String> left = Stream.of(tv.get("custom").split("\\s+")).filter(other -> !other.equals(app.id)).toList();
+        shell("echo '" + String.join(" ", left) + "' > " + CUSTOM_FILE);
+        if (tv.homeless()) turnOff("");
+        notice(app.name + " is deleted from the TV." + (app.saved ? " A click on its picture brings it back as it was." : ""));
+    }
+
+    /** Deletes the copy on this computer. An app on the TV stays, only the settings of one that is gone there are cleaned up. */
+    private void forget(Own app) {
+        Look tv = ask();
+        boolean onTv = tv.has("all", app.id);
+        if (tv.started() && !onTv) shell("pm uninstall " + app.id);
+        try {
+            empty(new File(APPS, app.id));
+            notice(app.name + " is deleted from this PC." + (onTv ? " It is still on the TV." : ""));
+        } catch (IOException e) {
+            notice("It could not be deleted from this PC. " + e.getMessage());
+        }
+    }
+
+    private static String lastLine(String answer) {
+        return answer.substring(answer.lastIndexOf('\n') + 1);
+    }
+
     private void choose(Version version) {
-        mark(true, version.key());
+        mark(version.key());
         wanted = version;
         click(() -> {
             // Otherwise another one was clicked since
@@ -1468,14 +2303,24 @@ public final class ConsoleLarp {
         old = tv.shows(wish) ? null : used;
         if (old != null || tv.isHome() || tv.hasOwnHome()) return old == null;
 
+        makeHome(tv, APP + "/.HomeActivity");
+        return true;
+    }
+
+    /**
+     * @param tv   how it was before
+     * @param page what the Home button has to open, it has to be a page that was seen on the screen already
+     */
+    private void makeHome(Look tv, String page) {
         String before = tv.get("home");
-        if (before.matches("[\\w.]+/[\\w.$]+") && !tv.homeless()) shell("echo '" + before + "' > " + BEFORE_FILE);
-        shell("cmd package set-home-activity " + APP + "/.HomeActivity");
-        if (ask().isHome()) return true;
+        // Off has to bring back the one of the TV. Not one that this program put there, and not the question which one to use
+        boolean worthy = !tv.isHome() && !tv.homeless() && !tv.isCustom(tv.homeApp()) && !tv.homeOf(tv.homeApp()).isEmpty();
+        if (before.matches("[\\w.]+/[\\w.$]+") && worthy) shell("echo '" + before + "' > " + BEFORE_FILE);
+        shell("cmd package set-home-activity '" + page + "'");
+        if (ask().homeApp().equals(appOf(page))) return;
         for (String launcher : tv.only(LAUNCHERS, false)) {
             if (before.startsWith(launcher + "/")) shell("pm disable-user --user 0 " + launcher);
         }
-        return true;
     }
 
     /** Copies a picture to the TV, only when it is not there yet, and shows it behind a menu. */
@@ -1486,8 +2331,7 @@ public final class ConsoleLarp {
             String copy = FILES + "new-wallpaper", answer = adb(900, "-s", used, "push", file.getPath(), copy);
             if (!shell("stat -c %s " + copy).equals(String.valueOf(file.length()))) {
                 shell("rm -f " + copy);
-                String[] lines = answer.split("\\R");
-                notice("It could not be copied to the TV. " + (answer.contains("No space") ? "There is no room left on it." : lines[lines.length - 1]));
+                notice("It could not be copied to the TV. " + (answer.contains("No space") ? "There is no room left on it." : lastLine(answer)));
                 return;
             }
             shell("rm -f " + WALLPAPER_FILE + ".*; mv " + copy + " " + nameOnTv(file));
@@ -1541,20 +2385,26 @@ public final class ConsoleLarp {
         if (ask().onScreen()) shell("am start -n " + APP + "/.HomeActivity");
     }
 
-    /** Brings back the home screen that was there before ours. */
-    private void turnOff() {
+    /**
+     * Brings back the home screen that was there before ours, or before one of the Custom page.
+     *
+     * @param gone an app that is about to be deleted, so it cannot be that one, or an empty text
+     */
+    private void turnOff(String gone) {
         Look tv = ask();
-        if (tv.isHome() || tv.homeless()) {
+        if (tv.isHome() || tv.homeless() || tv.isCustom(tv.homeApp()) || tv.homeApp().equals(gone)) {
             String before = tv.get("before");
             // We did not switch it off ourselves, so take the one of Google that is off
-            if (before.isEmpty()) before = tv.only(LAUNCHERS, true).stream().findFirst().orElse("");
-            String app = before.replaceAll("/.*", "");
+            if (before.isEmpty() || appOf(before).equals(gone)) before = tv.only(LAUNCHERS, true).stream().findFirst().orElse("");
+            String app = appOf(before);
             if (!tv.only(List.of(app), true).isEmpty()) shell("pm enable " + app);
             String back = "";
             for (String home : ask().get("homes").split("\\s+")) {
-                if (home.startsWith(APP + "/") || home.contains("FallbackHome")) continue;
+                if (home.startsWith(APP + "/") || home.contains("FallbackHome") || home.startsWith(gone + "/") || tv.isCustom(appOf(home))) continue;
                 if (back.isEmpty() || home.startsWith(app + "/")) back = home;
             }
+            // Better ours than none
+            if (back.isEmpty() && !gone.isEmpty() && tv.installed()) back = APP + "/.HomeActivity";
             if (!back.isEmpty()) shell("cmd package set-home-activity '" + back + "'");
         }
         shell("am start " + HOME);
@@ -1577,7 +2427,7 @@ public final class ConsoleLarp {
                 return;
             }
             // An app from before this was possible does not know what to do, so then it is installed again
-            if (!(tv.installed() && block(true)) && !(put() && block(true))) {
+            if (!(tv.installed() && block(true)) && !(put(BUILT) && block(true))) {
                 block(false);
                 notice("The TV does not allow this.");
                 return;
@@ -1604,19 +2454,22 @@ public final class ConsoleLarp {
     }
 
     private void install() {
-        if (!put()) return;
+        if (!put(BUILT)) return;
         old = null;
         if (ask().blocksAds()) block(true); // A new app does not start this itself
         shell("am start -n " + APP + "/.HomeActivity");
     }
 
-    /** Puts our app on the TV, without opening it. */
-    private boolean put() {
-        // shortcut: takes the app that was built here, a release needs it next to this program
-        String answer = adb(180, "-s", used, "install", "-r", "../app/build/outputs/apk/debug/app-debug.apk");
+    /** Our app. shortcut: takes the one that was built here, a release needs it next to this program */
+    private static final File BUILT = new File("../app/build/outputs/apk/debug/app-debug.apk");
+
+    /** Puts an app on the TV, without opening it. */
+    private boolean put(File... parts) {
+        List<String> words = new ArrayList<>(List.of("-s", used, parts.length > 1 ? "install-multiple" : "install", "-r"));
+        for (File part : parts) words.add(part.getPath());
+        String answer = adb(300, words.toArray(new String[0]));
         if (answer.contains("Success")) return true;
-        String[] lines = answer.split("\\R");
-        notice("It could not be installed. " + lines[lines.length - 1]);
+        notice("It could not be installed. " + lastLine(answer));
         return false;
     }
 
@@ -1660,8 +2513,8 @@ public final class ConsoleLarp {
     private String used = settings.get("address", "");
     /** The TV on which the app did not do what we asked, so it is an old one. */
     private String old;
-    /** The version that was clicked last. */
-    private volatile Version wanted;
+    /** The Version or the Own that was clicked last. */
+    private volatile Object wanted;
     /** The last answers, from which TV they are, and until when they are good enough. */
     private Look last;
     private String lastTv;
@@ -1752,6 +2605,7 @@ public final class ConsoleLarp {
         if (used.equals(old) || look.isOld()) return "This TV has an older Console Larp. Click Install to get the new one.";
         if (look.asleep()) return "The TV is asleep. A click on a style wakes it.";
         if (look.isHome()) return "Click a style, and the TV changes at once.";
+        if (look.isCustom(look.homeApp())) return "Your own home screen is on. Click a style to bring Console Larp back.";
         if (look.hasOwnHome()) return "The Home button opens your own home screen on this TV. That stays as it is.";
         if (look.onScreen()) return "The Home button still opens the old home screen here. Click a style to change that.";
         return "The normal Android TV is on" + (look.adsAreOff() ? ", without ads" : "") + ". Click a style to bring Console Larp back.";

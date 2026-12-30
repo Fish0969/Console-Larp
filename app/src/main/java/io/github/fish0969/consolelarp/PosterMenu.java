@@ -12,10 +12,13 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.provider.Settings;
+import android.text.format.DateFormat;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -30,6 +33,12 @@ final class PosterMenu extends ScoreMenu {
     private static final int BASE = 0xFF152534, FLOOR_LEFT = 0xFF20333F, FLOOR_RIGHT = 0xFF17232F, DEEP = 0xFF0D131A;
     private static final int QUIET = 0xFF8F989F, FRAME = 0xFFAEB4B9, PILL = 0xFF455360, PLATE = 0xFF2C3C4A, CHOSEN = 0xFF3D4754;
     private static final int BLUE = 0xFF1A9FFF, UPDATE = 0xFF67A6D8, CREAM = 0xFFF1DBB0, GREEN = 0xFF59BF40, BADGE = 0xFF226C3B;
+    private static final int DARK = 0xFF0E141B, PANEL = 0xFF23262E, PALE = 0xFFDCDEDF, FAINT = 0xFF8B929A;
+    /** The icon and the colour of every achievement, in the order of the rules in Facts. */
+    private static final int[][] BADGES = {{R.drawable.line_play, 0xFF3DDC84}, {R.drawable.line_library, 0xFF4FA3FF}, {R.drawable.line_clock, 0xFFFFB238},
+            {R.drawable.page_dream, 0xFF8C7BFF}, {R.drawable.line_bell, 0xFFFF7A59}, {R.drawable.icon_network, 0xFF25C2D6}, {R.drawable.line_folder, 0xFFE5C04B},
+            {R.drawable.line_style, 0xFFF06BB2}, {R.drawable.line_remote, 0xFFE8504F}, {R.drawable.line_friends, 0xFF7FD34E}, {R.drawable.line_star, 0xFFFFC93C},
+            {R.drawable.line_crown, 0xFFB9D7F0}};
     // The first page
     private static final float LEFT = 54, ROW_Y = 139, HIGH = 363, WIDE = 243, FIRST = 776, GAP = 17, TITLE = 31;
     private static final float FLOOR_Y = 600, TABS_Y = 641, CARD_Y = 725, CARD_WIDE = 427, CARD_HIGH = 240, CARD_STEP = 444.5f, CARD_ALL = 366;
@@ -38,7 +47,7 @@ final class PosterMenu extends ScoreMenu {
     private static final float FOOT_Y = 1023;
     // The other pages
     private static final float SIDE = 420, SIDE_Y = 96, SIDE_STEP = 80, GRID_Y = 200, GRID_STEP = 438, GRID_GAP = 57;
-    private static final float GOAL_Y = 186, GOAL_STEP = 126, PAGE_Y = 150, PAGE_STEP = 68, PAGE_WIDE = 600;
+    private static final float GOAL_Y = 176, GOAL_STEP = 170, GOAL_HIGH = 154, PAGE_Y = 150, PAGE_STEP = 68, PAGE_WIDE = 600;
     private static final int MOST_ROW = 12;
 
     private static final int ROW = 0, TABS = 1, CARDS = 2, MENU = 3, SECTIONS = 4, GRID = 5;
@@ -46,13 +55,61 @@ final class PosterMenu extends ScoreMenu {
     private static final int HOME = 0, LIBRARY = 1, GOALS = 2, PAGES = 3;
     private static final String TO_HOME = "own:home", TO_LIBRARY = "own:library", TO_SETTINGS = "own:settings", NEW = "own:new", KIND = "own:kind-";
 
+    /** How the picture of an app becomes a high poster. The pictures of apps for a TV are wide, often a small logo on one colour. */
+    private static final class Poster {
+        /** The colour around the logo, how much larger it gets, and where its middle is in the picture, from 0 to 1. */
+        int back;
+        float zoom, x, y;
+        /** For the others: the colours of its edges, which fill the poster above and below it. Null when there is only a logo. */
+        final Bitmap soft;
+        /** The own colour of the app, dark, below the logo. */
+        final Bitmap shade = Bitmap.createBitmap(1, 64, Bitmap.Config.ARGB_8888);
+        /** The own colour of the app. */
+        final int colour;
+
+        Poster(Bitmap picture) {
+            int wide = 48, high = Math.max(8, 48 * picture.getHeight() / picture.getWidth());
+            int[] dots = new int[wide * high];
+            Bitmap.createScaledBitmap(picture, wide, high, true).getPixels(dots, 0, wide, 0, 0, wide, high);
+            back = dots[wide + 1];
+            boolean plain = isBanner(picture) && Color.alpha(back) > 250;
+            int left = wide, top = high, right = 0, bottom = 0;
+            float red = 0, green = 0, blue = 0, all = 0.01f;
+            for (int i = 0; i < dots.length; i++) {
+                int dot = dots[i], x = i % wide, y = i / wide, r = Color.red(dot), g = Color.green(dot), b = Color.blue(dot);
+                // Strong colours count more: the green of a logo and not the black around it
+                float weight = (Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b))) * Color.alpha(dot) / 65025f;
+                red += r * weight;
+                green += g * weight;
+                blue += b * weight;
+                all += weight;
+                int other = Math.abs(r - Color.red(back)) + Math.abs(g - Color.green(back)) + Math.abs(b - Color.blue(back));
+                if (other < 45) continue;
+                left = Math.min(left, x);
+                right = Math.max(right, x + 1);
+                top = Math.min(top, y);
+                bottom = Math.max(bottom, y + 1);
+            }
+            colour = all < 0.02f * dots.length ? 0xFF56636F : Color.rgb((int) (red / all), (int) (green / all), (int) (blue / all));
+            plain &= left > 1 && top > 1 && right < wide - 1 && bottom < high - 1 && right > left;
+            soft = plain ? null : softColours(picture, WIDE / HIGH);
+            x = (left + right) / 2f / wide;
+            y = (top + bottom) / 2f / high;
+            zoom = plain ? Math.min(2.4f, Math.min(0.84f * wide / (right - left), 0.5f * HIGH / WIDE * wide / (bottom - top))) : 1;
+            int dark = blend(Color.BLACK, colour, 0.42f) & 0xFFFFFF;
+            cover(new Canvas(shade), 1, 64, new LinearGradient(0, 36, 0, 64, dark, dark | 0xF0000000, Shader.TileMode.CLAMP), null);
+        }
+    }
+
     private final Typeface bold, heavy;
     private final Map<String, Integer> icons;
     private final Bitmap floor = Bitmap.createBitmap(64, 1, Bitmap.Config.ARGB_8888), night = Bitmap.createBitmap(1, 64, Bitmap.Config.ARGB_8888);
 
     private List<Apps.Column> columns = new ArrayList<>();
     private final List<Apps.Item> recent = new ArrayList<>(), pages = new ArrayList<>();
-    private final Map<Apps.Item, Bitmap> backs = new HashMap<>();
+    private final Map<Apps.Item, Poster> posters = new HashMap<>();
+    /** When every achievement was unlocked, in words. Empty for the others. */
+    private final List<String> dates = new ArrayList<>();
     /** The numbers behind the names of the tabs, and how wide the tabs are. */
     private final Map<Apps.Item, String> counts = new HashMap<>();
     private final Map<Apps.Item, Float> tabWides = new HashMap<>();
@@ -81,6 +138,7 @@ final class PosterMenu extends ScoreMenu {
         icons = loadPageIcons();
         for (int icon : new int[]{R.drawable.line_library, R.drawable.line_settings, R.drawable.line_network, R.drawable.line_wired,
                 R.drawable.line_offline, R.drawable.icon_home}) loadIcon(icon);
+        for (int[] badge : BADGES) loadIcon(badge[0]);
         cover(new Canvas(floor), 64, 1, new LinearGradient(0, 0, 64, 0, FLOOR_LEFT, FLOOR_RIGHT, Shader.TileMode.CLAMP), null);
         cover(new Canvas(night), 1, 64, new LinearGradient(0, 0, 0, 64, 0xFF2B5B86, 0xFF14283C, Shader.TileMode.CLAMP), null);
     }
@@ -100,7 +158,7 @@ final class PosterMenu extends ScoreMenu {
         List<Apps.Item> all = new ArrayList<>();
         recent.clear();
         pages.clear();
-        backs.clear();
+        posters.clear();
         store = artOf = null;
         for (Apps.Column column : columns) {
             for (Apps.Item item : column.items) {
@@ -112,6 +170,12 @@ final class PosterMenu extends ScoreMenu {
         }
         recent.sort((a, b) -> facts.compare(a.id, a.name, b.id, b.name));
         prepare(all);
+        dates.clear();
+        for (Facts.Trophy trophy : facts.trophies) {
+            Date when = new Date(trophy.earned);
+            dates.add(trophy.earned == 0 ? "" : say(R.string.unlocked) + " " + DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "yMMMd"), when)
+                    + ", " + DateFormat.getTimeFormat(getContext()).format(when));
+        }
 
         List<List<Apps.Item>> loaded = new ArrayList<>();
         Apps.Item library = ShelfMenu.own(TO_LIBRARY, say(R.string.library)), settings = ShelfMenu.own(TO_SETTINGS, say(R.string.column_settings));
@@ -172,11 +236,17 @@ final class PosterMenu extends ScoreMenu {
     private List<Apps.Item> cardsOf(String tab) {
         if (tab.equals(NEW)) return new ArrayList<>(news);
         if (tab.equals(TO_SETTINGS)) return new ArrayList<>(pages);
-        // The ones that are nearly there come first, then the ones that are done
-        List<Goal> near = new ArrayList<>(goals);
-        near.sort((a, b) -> Float.compare(b.earned ? -1 : b.progress, a.earned ? -1 : a.progress));
-        List<Apps.Item> list = new ArrayList<>();
-        for (Goal goal : near) list.add(goal.item);
+        return sortedGoals(false);
+    }
+
+    /** The unlocked ones with the newest first, and the locked ones with those first that are nearly there. */
+    private List<Apps.Item> sortedGoals(boolean unlockedFirst) {
+        List<Apps.Item> done = new ArrayList<>(), near = new ArrayList<>();
+        for (Goal goal : goals) (goal.earned ? done : near).add(goal.item);
+        done.sort((a, b) -> Long.compare(facts.trophies.get(number(b)).earned, facts.trophies.get(number(a)).earned));
+        near.sort((a, b) -> Float.compare(goal(b).progress, goal(a).progress));
+        List<Apps.Item> list = unlockedFirst ? done : near;
+        list.addAll(unlockedFirst ? near : done);
         return list;
     }
 
@@ -184,7 +254,7 @@ final class PosterMenu extends ScoreMenu {
     private List<Apps.Item> gridOf(String section) {
         List<Apps.Item> list = new ArrayList<>();
         if (page == PAGES) list.addAll(pages);
-        if (page == GOALS) for (Goal goal : goals) list.add(goal.item);
+        if (page == GOALS) list.addAll(sortedGoals(true));
         if (page != LIBRARY) return list;
         for (Apps.Item app : recent) if (section.equals(TO_LIBRARY) || section.equals(KIND + kind(app))) list.add(app);
         return list;
@@ -195,8 +265,12 @@ final class PosterMenu extends ScoreMenu {
         return Apps.APPS;
     }
 
+    private static int number(Apps.Item goal) {
+        return Integer.parseInt(goal.id.substring(ACHIEVEMENTS.length() - 1));
+    }
+
     private Goal goal(Apps.Item item) {
-        return goals.get(Integer.parseInt(item.id.substring(ACHIEVEMENTS.length() - 1)));
+        return goals.get(number(item));
     }
 
     // ---- Places on the screen ----
@@ -493,10 +567,34 @@ final class PosterMenu extends ScoreMenu {
             write(canvas, item.name, box.centerX(), box.centerY() + 66, 25, bold, Color.WHITE, Paint.Align.CENTER);
             return;
         }
-        Bitmap back = backs.get(item);
-        if (back == null) backs.put(item, back = softColours(picture, WIDE / HIGH));
-        if (box.width() < box.height() || !isBanner(picture)) {
-            drawPicture(canvas, picture, back, box.left, box.top, box.right, box.bottom, box.width() < box.height() ? 0.46f : 0.6f, 0.5f);
+        Poster poster = posters.get(item);
+        if (poster == null) posters.put(item, poster = new Poster(picture));
+        if (box.width() < box.height()) {
+            if (poster.soft == null) {
+                // Its logo alone, as large as the poster allows, on the colour that is around it
+                float wide = box.width() * poster.zoom, high = wide * picture.getHeight() / picture.getWidth();
+                float x = box.centerX() - poster.x * wide, y = box.top + 0.46f * box.height() - poster.y * high;
+                canvas.save();
+                canvas.clipRect(box);
+                fill(poster.back);
+                canvas.drawRect(box, paint);
+                fill(Color.WHITE);
+                drawInto(canvas, picture, x, y, x + wide, y + high);
+                canvas.restore();
+            } else {
+                drawPicture(canvas, picture, poster.soft, box.left, box.top, box.right, box.bottom, 0.44f, 0.43f);
+            }
+            fill(Color.WHITE);
+            drawInto(canvas, poster.shade, box.left, box.top, box.right, box.bottom);
+            // A wide picture has the name on it already
+            if (isBanner(picture)) return;
+            text.setTypeface(bold);
+            text.setTextSize(25);
+            write(canvas, shorten(item.name, box.width() - 24), box.centerX(), box.bottom - 26, 25, bold, Color.WHITE, Paint.Align.CENTER);
+            return;
+        }
+        if (!isBanner(picture)) {
+            drawPicture(canvas, picture, poster.soft, box.left, box.top, box.right, box.bottom, 0.6f, 0.5f);
             return;
         }
         // A wide one is filled by the picture, a bit of it is cut off at the top and at the bottom
@@ -631,9 +729,10 @@ final class PosterMenu extends ScoreMenu {
                 Goal goal = goal(item);
                 cream = goal.earned;
                 label = goal.state;
-                small = say(R.string.points, Integer.parseInt(goal.points));
+                small = goal.earned ? dates.get(number(item)) : say(R.string.locked);
                 line = item.about;
-                drawCup(canvas, goal, at2.centerX(), at2.centerY(), 74);
+                drawBadge(canvas, number(item), at2.centerX(), at2.centerY(), 128 * size);
+                if (!goal.earned) drawBar(canvas, box.left, middle - 6, box.right, goal.progress);
             }
         }
         caps(canvas, label, box.left, box.top - 10, 17, cream ? CREAM : UPDATE, Paint.Align.LEFT);
@@ -643,12 +742,26 @@ final class PosterMenu extends ScoreMenu {
         if (isChosen(CARDS, i)) drawFrame(canvas, box);
     }
 
-    private void drawCup(Canvas canvas, Goal goal, float x, float y, float size) {
-        stroke(0x40FFFFFF, size * 0.1f);
-        canvas.drawCircle(x, y, size, paint);
-        stroke(goal.earned ? GREEN : BLUE, size * 0.1f);
-        canvas.drawArc(x - size, y - size, x + size, y + size, -90, 360 * goal.progress, false, paint);
-        drawIcon(canvas, R.drawable.line_trophy, x, y, size, goal.earned ? Color.WHITE : 0xFFB8C4CE);
+    /** The square picture of an achievement: grey while it is locked, and with golden light around the rare ones. x and y are the middle. */
+    private void drawBadge(Canvas canvas, int number, float x, float y, float size) {
+        boolean done = number < 0 || goals.get(number).earned, rare = done && number >= 0 && facts.trophies.get(number).grade >= Facts.GOLD;
+        int colour = !done ? 0xFF6B737B : number < 0 ? BLUE : BADGES[number % BADGES.length][1];
+        float half = size / 2;
+        if (rare) drawLight(canvas, x, y, size * 1.7f, size * 1.7f, 0xE0F5A623);
+        fill(done ? blend(Color.BLACK, colour, 0.2f) : 0xFF17191D);
+        canvas.drawRect(x - half, y - half, x + half, y + half, paint);
+        drawLight(canvas, x, y, size, size, fade(colour, done ? 0.55f : 0.2f));
+        stroke(colour, size * 0.035f);
+        half -= size * 0.05f;
+        canvas.drawRect(x - half, y - half, x + half, y + half, paint);
+        drawIcon(canvas, number < 0 ? R.drawable.line_trophy : BADGES[number % BADGES.length][0], x, y, size * 0.58f, done ? blend(colour, Color.WHITE, 0.72f) : colour);
+    }
+
+    private void drawBar(Canvas canvas, float left, float y, float right, float full) {
+        fill(0xFF3D4450);
+        canvas.drawRect(left, y, right, y + 6, paint);
+        fill(BLUE);
+        canvas.drawRect(left, y, mix(left, right, full), y + 6, paint);
     }
 
     /** The network, the battery of the remote control when it tells it, the clock and the user. */
@@ -669,7 +782,7 @@ final class PosterMenu extends ScoreMenu {
         canvas.drawRect(width - 73, 6, width - 23, 50, paint);
         fill(facts.online ? 0xFF57CBDE : QUIET);
         canvas.drawRect(width - 28, 6, width - 23, 50, paint);
-        drawIcon(canvas, R.drawable.line_user, width - 50, 29, 34, 0xFFC7D5E0);
+        if (!drawFace(canvas, width - 50.5f, 28, 44, false, 1)) drawIcon(canvas, R.drawable.line_user, width - 50, 29, 34, 0xFFC7D5E0);
     }
 
     /** The black bar at the bottom: only what the buttons do now. */
@@ -733,15 +846,22 @@ final class PosterMenu extends ScoreMenu {
 
     /** All apps, all achievements or all settings. */
     private void drawPage(Canvas canvas, float width) {
-        drawArt(canvas, width, 1080);
-        fill(0xD80B1016);
+        fill(DARK);
         canvas.drawRect(0, 0, width, 1080, paint);
         List<Apps.Item> items = lines.get(GRID);
-        write(canvas, say(page == LIBRARY ? R.string.library : page == GOALS ? R.string.achievements : R.string.column_settings), LEFT, page == LIBRARY ? 42 : 108,
-                page == LIBRARY ? 26 : TITLE, page == LIBRARY ? bold : heavy, Color.WHITE, Paint.Align.LEFT);
+        if (page == LIBRARY && !items.isEmpty()) {
+            // The colour of the chosen app shines behind it
+            Poster poster = posters.get(items.get(place[GRID]));
+            RectF box = where(GRID, place[GRID]);
+            if (poster != null && line == GRID) drawLight(canvas, box.centerX(), box.centerY(), 1100, 900, fade(poster.colour, 0.3f * fresh));
+        }
+        write(canvas, say(page == LIBRARY ? R.string.library : page == GOALS ? R.string.my_achievements : R.string.column_settings), LEFT, page == LIBRARY ? 42 : page == GOALS ? 128 : 108,
+                page == LIBRARY ? 26 : TITLE, page == LIBRARY ? bold : heavy, page == GOALS ? PALE : Color.WHITE, Paint.Align.LEFT);
         if (page == LIBRARY) drawTabs(canvas, SECTIONS, 126);
         if (page == GOALS) {
-            write(canvas, level + "  |  " + say(R.string.points, Integer.parseInt(score)) + "  |  " + earned, LEFT, 148, 23, normal, QUIET, Paint.Align.LEFT);
+            int done = Facts.earned(facts.trophies).size(), all = Math.max(1, goals.size());
+            write(canvas, say(R.string.unlocked_of, done, all, Math.round(100f * done / all)), width - LEFT, 116, 24, normal, PALE, Paint.Align.RIGHT);
+            drawBar(canvas, width - LEFT - 430, 134, width - LEFT, done / (float) all);
         }
         if (page == LIBRARY && items.isEmpty()) write(canvas, say(R.string.library_none), width / 2, 560, 28, normal, QUIET, Paint.Align.CENTER);
         canvas.save();
@@ -750,7 +870,7 @@ final class PosterMenu extends ScoreMenu {
             int i = n < items.size() ? n : place[GRID];
             if (n == place[GRID] || i >= items.size()) continue;
             Apps.Item item = items.get(i);
-            if (page == GOALS) drawGoal(canvas, i, width);
+            if (page == GOALS) drawGoal(canvas, i, item, width);
             else if (page == PAGES) drawRow(canvas, i, item);
             if (page != LIBRARY) continue;
             RectF box = where(GRID, i);
@@ -764,23 +884,25 @@ final class PosterMenu extends ScoreMenu {
         if (page == PAGES && !items.isEmpty()) drawAbout(canvas, items.get(place[GRID]), width);
     }
 
-    private void drawGoal(Canvas canvas, int i, float width) {
-        float y = GOAL_Y + i * GOAL_STEP - gridScroll, right = width - LEFT;
+    /** A wide row: its picture, what had to be done, and at the right when that was, or how far it is. */
+    private void drawGoal(Canvas canvas, int i, Apps.Item item, float width) {
+        float y = GOAL_Y + i * GOAL_STEP - gridScroll, right = width - LEFT, x = LEFT + 160;
         if (y < GOAL_Y - 2 * GOAL_STEP || y > FOOT_Y) return;
-        Goal goal = goals.get(i);
-        at.set(LEFT, y, right, y + GOAL_STEP - 12);
-        fill(isChosen(GRID, i) ? CHOSEN : 0x802A3946);
+        Goal goal = goal(item);
+        at.set(LEFT, y, right, y + GOAL_HIGH);
+        fill(PANEL);
         canvas.drawRect(at, paint);
         if (isChosen(GRID, i)) drawFrame(canvas, at);
-        drawCup(canvas, goal, LEFT + 66, y + 57, 36);
-        write(canvas, goal.item.name, LEFT + 130, y + 50, 27, bold, Color.WHITE, right - LEFT - 620);
-        write(canvas, goal.item.about, LEFT + 130, y + 84, 22, normal, 0xFFA3ACB3, right - LEFT - 620);
-        write(canvas, goal.state, right - 460, y + 46, 21, normal, goal.earned ? GREEN : 0xFFC5CCD2, 330);
-        write(canvas, goal.points, right - 30, y + 48, 27, heavy, Color.WHITE, Paint.Align.RIGHT);
-        fill(0x33FFFFFF);
-        canvas.drawRect(right - 460, y + 70, right - 30, y + 78, paint);
-        fill(goal.earned ? GREEN : BLUE);
-        canvas.drawRect(right - 460, y + 70, right - 460 + 430 * goal.progress, y + 78, paint);
+        drawBadge(canvas, number(item), LEFT + 78, y + GOAL_HIGH / 2, 126);
+        float down = goal.earned ? 18 : 0;
+        write(canvas, item.name, x, y + 50 + down, 30, bold, goal.earned ? PALE : 0xFFB3B8BD, right - x - 480);
+        write(canvas, item.about, x, y + 88 + down, 25, normal, goal.earned ? 0xFFC3C8CC : FAINT, right - x - 480);
+        if (goal.earned) {
+            write(canvas, dates.get(number(item)), right - 22, y + 86, 24, normal, FAINT, Paint.Align.RIGHT);
+        } else {
+            write(canvas, goal.state, x, y + 128, 23, normal, FAINT, right - x - 480);
+            drawBar(canvas, right - 322, y + GOAL_HIGH / 2 - 3, right - 22, goal.progress);
+        }
     }
 
     /** One settings page in the list on the left. */
@@ -819,6 +941,23 @@ final class PosterMenu extends ScoreMenu {
         }
         String fact = factOf(item);
         if (!fact.equals(item.about)) write(canvas, fact, x, y + 22, 28, bold, UPDATE, wide);
+    }
+
+    /** A dark plate that comes up at the lower right. */
+    @Override
+    void drawNote(Canvas canvas, float width, Note note, float seen) {
+        boolean goal = note.icon == R.drawable.line_trophy;
+        int number = -1;
+        for (int i = 0; i < goals.size() && goal; i++) if (goals.get(i).item.name.equals(note.line)) number = i;
+        float left = width - 560, top = mix(1080, FOOT_Y - 146, seen);
+        fill(0xF5171D25);
+        canvas.drawRect(left, top, left + 530, top + 126, paint);
+        fill(BLUE);
+        canvas.drawRect(left, top, left + 530, top + 3, paint);
+        if (goal) drawBadge(canvas, number, left + 66, top + 65, 92);
+        else drawIcon(canvas, note.icon, left + 66, top + 65, 60, PALE);
+        write(canvas, goal ? say(R.string.achievement_unlocked) : note.title, left + 130, top + 56, 27, bold, Color.WHITE, 380);
+        write(canvas, note.line, left + 130, top + 93, 24, normal, FAINT, 380);
     }
 
     // ---- Coming and going ----

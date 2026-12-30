@@ -458,10 +458,13 @@ final class BladeMenu extends ScoreMenu {
         drawFrame(canvas, left, BOX_Y, right, BOX_END);
         text.setColor(LETTERS);
         text.setTextSize(NAME_SIZE);
-        canvas.drawText(getContext().getString(R.string.player), left + 21, BOX_Y + 42, text);
+        canvas.drawText(shorten(player(), right - left - 190), left + 21, BOX_Y + 42, text);
         // On a narrow screen there is no room for the picture
         boolean narrow = right - left < 520;
-        if (!narrow) drawFramed(canvas, R.drawable.line_user, left + 25, BOX_Y + 80, 0xFFE4E6E4);
+        if (!narrow) {
+            drawFramed(canvas, R.drawable.line_user, left + 25, BOX_Y + 80, 0xFFE4E6E4);
+            drawFace(canvas, left + 84, BOX_Y + 139, 115, false, 1);
+        }
         text.setColor(LETTERS);
         for (int i = 0; i < boxNames.length; i++) {
             canvas.drawText(boxNames[i], left + (narrow ? 21 : 163), BOX_Y + 96 + i * 50, text);

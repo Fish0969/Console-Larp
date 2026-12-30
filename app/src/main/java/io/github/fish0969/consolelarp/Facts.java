@@ -29,6 +29,8 @@ final class Facts {
     /** The storage in bytes, 0 when the TV does not say it. */
     long free, space;
     boolean online, cable;
+    /** The name that the user wrote in the program on the computer, or null. */
+    String player;
     /** The name of the remote control, or null when the TV does not know it, like every infrared one. */
     String remote;
     /** How full its battery is, from 0 to 100, or -1 when the TV does not say it. */

@@ -3,6 +3,7 @@ package io.github.fish0969.consolelarp;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -55,7 +57,7 @@ abstract class Menu extends View {
     private long lastFrame, minute;
     private String clock = "";
     /** The line that the screen reader named last. */
-    private int said;
+    int said;
 
     /** How many milliseconds OK has to be held for the options of an app, and whether it is held now. */
     private static final int HOLD = 400;
@@ -95,7 +97,8 @@ abstract class Menu extends View {
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     final RectF box = new RectF();
     /** The same for all styles, so that a new style does not have to read them again. About 2 MB when all are there. */
-    private static final Map<Integer, Bitmap> icons = new HashMap<>();
+    private static final Map<Integer, Bitmap> icons = new ConcurrentHashMap<>(); // a new style is made while the one before is still drawn
+    private static Bitmap face, roundFace;
 
     /** @param moved runs when something else is chosen with the remote control */
     Menu(Context context, Consumer<Apps.Item> open, Runnable moved) {
@@ -257,10 +260,22 @@ abstract class Menu extends View {
 
     // ---- Remote control and touch ----
 
+    /** Whether somebody has done something since the menu was opened. Until then it stays at its first place. */
+    boolean touched;
+
+    /** Back to where this style starts, as if it had just been opened. Load it again after this. */
+    final void goHome() {
+        touched = false;
+        for (int i = 0; i < 9 && goBack(); i++);
+        lines = Collections.emptyList(); // some styles keep the places of all lines
+        line = 0;
+    }
+
     @Override
     public boolean onKeyDown(int key, KeyEvent event) {
         if (leaving && key != KeyEvent.KEYCODE_BACK) return true;
         started = 1; // Nobody has to wait for the start
+        touched = true;
         switch (key) {
             case KeyEvent.KEYCODE_DPAD_LEFT: step(-1, 0); return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT: step(1, 0); return true;
@@ -395,7 +410,7 @@ abstract class Menu extends View {
     }
 
     final void changed(String words) {
-        moved.run();
+        if (touched) moved.run(); // no sound when the menu goes home by itself
         announceForAccessibility(words); // Everything is only drawn, so the screen reader has to be told
         invalidate();
     }
@@ -435,6 +450,7 @@ abstract class Menu extends View {
     public boolean onTouchEvent(MotionEvent event) {
         float x = event.getX() - touchX, y = event.getY() - touchY;
         float step = getHeight() / 8f;
+        touched = true;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 touchX = event.getX();
@@ -652,6 +668,30 @@ abstract class Menu extends View {
         text.setTextSize(size);
         text.setColor(colour);
         canvas.drawText(getContext().getString(R.string.ok), x, y + size * 0.36f, text);
+    }
+
+    /** The picture of the user that the program on the computer sent, or null. Every style has a blank one for that case. */
+    static void setFace(Bitmap picture) {
+        face = roundFace = picture;
+        if (picture == null) return;
+        float half = picture.getWidth() / 2f;
+        roundFace = Bitmap.createBitmap(picture.getWidth(), picture.getWidth(), Bitmap.Config.ARGB_8888);
+        Paint cut = new Paint(Paint.ANTI_ALIAS_FLAG);
+        cut.setShader(new BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        new Canvas(roundFace).drawCircle(half, half, half, cut);
+    }
+
+    /** The own name of the user, or "Player 1". */
+    final String player() {
+        return facts.player == null ? getContext().getString(R.string.player) : facts.player;
+    }
+
+    /** The own picture of the user, x and y are the middle. @return false when there is none */
+    final boolean drawFace(Canvas canvas, float x, float y, float size, boolean round, float seen) {
+        if (face == null) return false;
+        fill(fade(Color.WHITE, seen));
+        drawInto(canvas, round ? roundFace : face, x - size / 2, y - size / 2, x + size / 2, y + size / 2);
+        return true;
     }
 
     /** x and y are the middle. */

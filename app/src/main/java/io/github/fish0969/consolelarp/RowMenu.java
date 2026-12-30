@@ -67,7 +67,7 @@ final class RowMenu extends Menu {
             {Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS, R.drawable.page_apps},
             {Settings.ACTION_WIFI_SETTINGS, R.drawable.page_wifi}, {Settings.ACTION_DEVICE_INFO_SETTINGS, R.drawable.page_about},
             {Settings.ACTION_SYNC_SETTINGS, R.drawable.line_user}, {"own:trophies", R.drawable.line_trophy},
-            {Settings.ACTION_SETTINGS, R.drawable.icon_settings}, {Apps.STYLE, R.drawable.page_style}};
+            {Settings.ACTION_SETTINGS, R.drawable.icon_settings}};
     private static final String NOTES = "own:notes", PADS = Settings.ACTION_BLUETOOTH_SETTINGS,
             USER = Settings.ACTION_SYNC_SETTINGS, TROPHIES = "own:trophies";
     /** Pictures for the trophies of the whole TV, in the order of Facts.RULES. */
@@ -908,7 +908,7 @@ final class RowMenu extends Menu {
             float half = size * mix(0.51f, 0.42f, open);
             fill(fade(USER_BACK, seen));
             canvas.drawRect(x - half, y - half, x + half, y + half, paint);
-            drawIcon(canvas, R.drawable.line_user, x, y + half * 0.14f, half * 1.6f, fade(USER_COLOUR, seen));
+            if (!drawFace(canvas, x, y, 2 * half, false, seen)) drawIcon(canvas, R.drawable.line_user, x, y + half * 0.14f, half * 1.6f, fade(USER_COLOUR, seen));
             return;
         }
         for (Object[] icon : ICON_ROW) {

@@ -11,8 +11,13 @@ android {
         minSdk 24
         // Not 36: from there Android no longer calls onBackPressed()
         targetSdk 35
-        versionCode 1
+        // One more for every change that has to reach the TVs, then the program for the PC offers an update
+        versionCode 6
         versionName '0.1.0'
+    }
+    buildTypes {
+        // Android checks every call of an app that can be debugged and compiles nothing ahead, too slow for a TV. -Popen brings it back
+        debug { debuggable project.hasProperty('open') }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

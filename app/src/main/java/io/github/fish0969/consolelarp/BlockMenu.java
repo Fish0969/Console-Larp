@@ -465,8 +465,8 @@ final class BlockMenu extends ScoreMenu {
         }
         fill(accent);
         canvas.drawCircle(x, y, 34, paint);
-        drawIcon(canvas, R.drawable.line_user, x, y, 48, Color.WHITE);
-        write(canvas, say(R.string.player), words, 94, 24, normal, Color.WHITE, Paint.Align.LEFT);
+        if (!drawFace(canvas, x, y, 68, true, 1)) drawIcon(canvas, R.drawable.line_user, x, y, 48, Color.WHITE);
+        write(canvas, player(), words, 94, 24, normal, Color.WHITE, Paint.Align.LEFT);
         fill(Color.WHITE);
         canvas.drawCircle(words + 10, 119, 10, paint);
         drawIcon(canvas, R.drawable.line_star, words + 10, 119, 14, 0xFF303030);
@@ -642,8 +642,8 @@ final class BlockMenu extends ScoreMenu {
         drawIcon(canvas, R.drawable.line_library, 130, 102, 36, QUIET);
         fill(accent);
         canvas.drawCircle(179, 102, 20, paint);
-        drawIcon(canvas, R.drawable.line_user, 179, 102, 28, Color.WHITE);
-        write(canvas, say(R.string.player), 211, 111, LABEL, normal, QUIET, Paint.Align.LEFT);
+        if (!drawFace(canvas, 179, 102, 40, true, 1)) drawIcon(canvas, R.drawable.line_user, 179, 102, 28, Color.WHITE);
+        write(canvas, player(), 211, 111, LABEL, normal, QUIET, NAV_WIDE - 230);
         for (int n = 0; n <= sections.size(); n++) {
             int i = n < sections.size() ? n : place[NAV];
             if (n == place[NAV]) continue;

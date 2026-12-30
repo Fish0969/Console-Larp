@@ -75,7 +75,13 @@ final class OrbMenu extends Menu {
 
     private final Path barShape = shape(0, 11, 9, 2, 96, 2, 105, -7, 150, -7, 159, 2, BAR_WIDE - 13, 2, BAR_WIDE, 15, BAR_WIDE, 50, 58, 50, 49, 60, 9, 60, 0, 51);
     private final Path rowShape = shape(0, 14, 14, 2, LIST_WIDE - 34, 2, LIST_WIDE - 22, 14, LIST_WIDE - 22, ROW - 14, LIST_WIDE - 34, ROW - 2, 14, ROW - 2, 0, ROW - 14);
-    private final Path cable = new Path(), hintCable = new Path(), backCable = new Path();
+    private final Path hintCable = new Path(), backCable = new Path();
+    /** How much room there is around a bar in its picture, for the light and the cable. */
+    private static final int AROUND = 64;
+    private final Bitmap darkBar, lightBar, lightRow = drawBar(rowShape, null, true);
+    /** How large the small balls are made, from the middle to the edge. */
+    private static final float SMALL = 96;
+    private final Bitmap darkBall = drawGlass(false), lightBall = drawGlass(true);
 
     OrbMenu(Context context, Consumer<Apps.Item> open, Runnable moved) {
         super(context, open, moved);
@@ -84,6 +90,7 @@ final class OrbMenu extends Menu {
         text.setLetterSpacing(0.04f);
         for (int[] kind : ORDER) loadIcon(kind[1]);
         // From a small ball to its bar
+        Path cable = new Path();
         cable.moveTo(-54, -4);
         cable.cubicTo(-58, -40, -40, -34, -38, -18);
         cable.cubicTo(-36, 2, -24, -22, -22, -4);
@@ -92,6 +99,8 @@ final class OrbMenu extends Menu {
         cable.moveTo(-22, -4);
         cable.lineTo(-10, -13);
         cable.lineTo(90, -13);
+        darkBar = drawBar(barShape, cable, false);
+        lightBar = drawBar(barShape, cable, true);
         hintCable.moveTo(34, -14);
         hintCable.cubicTo(120, -72, 300, -30, 392, 200);
         backCable.moveTo(-34, -14);
@@ -226,7 +235,7 @@ final class OrbMenu extends Menu {
         if (!lines.isEmpty()) {
             if (before > 0) {
                 drawSign(canvas, before, now);
-                drawKinds(canvas, before);
+                drawKinds(canvas, before, now);
             }
             if (after > 0) drawMachine(canvas, after, now);
             drawHint(canvas, false, HINT_X, words(inside ? R.string.start : R.string.select), lit);
@@ -248,42 +257,148 @@ final class OrbMenu extends Menu {
         canvas.scale(at[2] / Orb.BALL[2] * wide, at[2] / Orb.BALL[2]);
         // Its shadow, and then its side, which is seen when it turns
         drawIcon(canvas, icon, 6, 15, SIGN * 1.05f, part(0x48101800, seen));
-        for (int i = 7; i > 0; i--) drawIcon(canvas, icon, -i * 2.6f * side / wide, i * 0.8f, SIGN, part(i == 7 ? 0xFF85A82E : 0xFF2C4408, seen));
+        for (int i = 7; i > 0; i -= Math.abs(side) < 0.4f ? 3 : 1) drawIcon(canvas, icon, -i * 2.6f * side / wide, i * 0.8f, SIGN, part(i == 7 ? 0xFF85A82E : 0xFF2C4408, seen));
         fill(fade(Color.WHITE, seen));
         drawInto(canvas, metal.computeIfAbsent(icon, id -> drawMetal(BitmapFactory.decodeResource(getResources(), id))), -SIGN / 2, -SIGN / 2, SIGN / 2, SIGN / 2);
         canvas.restore();
     }
 
     /** The first page: a bar for every list, beside its small ball. */
-    private void drawKinds(Canvas canvas, float seen) {
+    private void drawKinds(Canvas canvas, float seen, long now) {
         int count = lines.size();
+        float[] at = Orb.ball(depth);
         for (int i = 0; i < count; i++) {
             float y = Orb.smallY(i, count), near = close(i, linePosition);
+            // It grows at the same time as its cord in orb.vert
+            float come = Math.max(0, Math.min(1, (started - 0.45f - 0.04f * i) / 0.27f));
+            canvas.save();
+            canvas.translate(at[0] + Orb.smallX(y), at[1] + y);
+            float size = (43 + 5 * near) * come * come * (3 - 2 * come) / SMALL;
+            canvas.scale(size, size);
+            canvas.rotate(3 * (float) Math.sin(now / 2400.0 + 1.7f * i));
+            drawSmall(canvas, darkBall, seen * (1 - near));
+            drawSmall(canvas, lightBall, seen * near);
+            canvas.restore();
             canvas.save();
             canvas.translate(Orb.BALL[0] + Orb.smallX(y) + BAR_X + 60 * (1 - seen) + 10 * near, Orb.BALL[1] + y - 26);
             canvas.rotate(TILT);
-            stroke(part(near > 0.5f ? 0xE0C6E04C : 0xA06FB02E, seen), 2.4f);
-            canvas.drawPath(cable, paint);
-            drawBar(canvas, barShape, near, seen);
+            drawOnce(canvas, darkBar, seen * (1 - near));
+            drawOnce(canvas, lightBar, seen * near);
             write(canvas, squared(titles.get(i)), 24, 43, BAR_TEXT, BAR_WIDE - 60, part(near > 0.5f ? DARK_WORD : WORD, seen));
             canvas.restore();
         }
     }
 
-    /** A glass tube with a thin line of light around it. @param near 1 when it is the chosen one */
-    private void drawBar(Canvas canvas, Path shape, float near, float seen) {
-        if (near < 1) drawPlate(canvas, shape, bar, seen);
-        if (near > 0) {
-            drawPlate(canvas, shape, chosenBar, seen * near);
-            drawPlate(canvas, shape, round, seen * near);
+    /**
+     * A glass tube with a thin line of light around it. Drawn once: such shapes are the most expensive thing for the chip of a TV.
+     *
+     * @param line the cable that belongs to it, or null
+     */
+    private Bitmap drawBar(Path shape, Path line, boolean chosen) {
+        Bitmap bitmap = Bitmap.createBitmap((int) LIST_WIDE + 2 * AROUND, 2 * AROUND + 72, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        canvas.translate(AROUND, AROUND);
+        if (line != null) {
+            stroke(chosen ? 0xE0C6E04C : 0xA06FB02E, 2.4f);
+            canvas.drawPath(line, paint);
+        }
+        drawPlate(canvas, shape, chosen ? chosenBar : bar);
+        if (chosen) {
+            drawPlate(canvas, shape, round);
             // The light around it
             for (int i = 1; i < 4; i++) {
-                stroke(part(fade(GLOW, 0.13f), seen * near), 2 + i * 7);
+                stroke(fade(GLOW, 0.13f), 2 + i * 7);
                 canvas.drawPath(shape, paint);
             }
         }
-        stroke(part(near > 0.5f ? 0xFFF2FA9C : 0xB07CBC34, seen), near > 0.5f ? 2.6f : 2);
+        stroke(chosen ? 0xFFF2FA9C : 0xB07CBC34, chosen ? 2.6f : 2);
         canvas.drawPath(shape, paint);
+        return bitmap;
+    }
+
+    private void drawSmall(Canvas canvas, Bitmap ball, float seen) {
+        if (seen <= 0) return;
+        fill(fade(Color.WHITE, seen));
+        float half = ball.getWidth() / 2f;
+        drawInto(canvas, ball, -half, -half, half, half);
+    }
+
+    /**
+     * A small glass ball in its clamp, with an eye inside. Made once and larger than it is seen, so it is sharp on every TV
+     * and costs nothing. The background is too small for such small things.
+     */
+    private Bitmap drawGlass(boolean chosen) {
+        int side = (int) (SMALL * 2.7f), rim = chosen ? 0xFFCFEB70 : 0xFF8FCB3C;
+        float half = side / 2f;
+        int[] pixels = new int[side * side];
+        for (int i = 0; i < pixels.length; i++) {
+            float x = (i % side + 0.5f - half) / SMALL, y = (i / side + 0.5f - half) / SMALL, far = (float) Math.sqrt(x * x + y * y);
+            // One pixel at the edge is only partly there
+            float there = Math.min(1, (1 - far) * SMALL + 0.5f);
+            if (there <= 0) continue;
+            float z = (float) Math.sqrt(Math.max(0, 1 - far * far));
+            // Its front, and its back that is seen through it
+            pixels[i] = glass(x, y, z, chosen, there);
+        }
+        Bitmap bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+        bitmap.setPixels(pixels, 0, side, 0, 0, side, side);
+        Canvas canvas = new Canvas(bitmap);
+        canvas.translate(half, half);
+        canvas.scale(SMALL, SMALL);
+        for (float[] ring : new float[][]{{0.30f, 0.045f}, {0.55f, 0.034f}}) {
+            stroke(fade(rim, 0.22f), 2 * ring[1]);
+            canvas.drawCircle(-0.10f, 0.18f, ring[0], paint);
+            stroke(fade(rim, 0.55f), 0.014f);
+            canvas.drawCircle(-0.10f, 0.18f, ring[0] - ring[1], paint);
+            canvas.drawCircle(-0.10f, 0.18f, ring[0] + ring[1], paint);
+        }
+        for (int i = 0; i < 3; i++) {
+            float from = -143 + 120 * i, wide = i == 1 ? 57 : 36;
+            Path clamp = new Path();
+            clamp.arcTo(-1.26f, -1.26f, 1.26f, 1.26f, from, wide, true);
+            clamp.arcTo(-1.05f, -1.05f, 1.05f, 1.05f, from + wide, -wide, false);
+            clamp.close();
+            fill(fade(rim, 0.30f));
+            canvas.drawPath(clamp, paint);
+            stroke(fade(rim, 0.75f), 0.022f);
+            canvas.drawPath(clamp, paint);
+        }
+        bitmap.setHasMipMap(true);
+        return bitmap;
+    }
+
+    /** The same glass as in orb.vert and orb.frag: bright where it is seen from the side, with a lamp above and a weak one below. */
+    private static int glass(float x, float y, float z, boolean chosen, float there) {
+        float edge = (1 - z) * (1 - z), cover = chosen ? 0.45f : 0.50f, all = 0;
+        float[] face = chosen ? new float[]{0.130f, 0.170f, 0.035f} : new float[]{0.006f, 0.030f, 0},
+                rim = chosen ? new float[]{0.62f, 0.74f, 0.26f} : new float[]{0.40f, 0.58f, 0.16f}, light = new float[3];
+        for (int side = 1; side >= -1; side -= 2) {
+            float lamp = eighth(-0.227f * x * side - 0.335f * y * side + 0.898f * z), floor = eighth(0.350f * x * side + 0.445f * y * side + 0.826f * z);
+            lamp = lamp * lamp * lamp * lamp * lamp * lamp;
+            for (int i = 0; i < 3; i++) {
+                float shine = 0.66f * ((i == 0 ? 0.80f : i == 1 ? 0.92f : 0.62f) * lamp + (i == 0 ? 0.16f : i == 1 ? 0.30f : 0.05f) * floor);
+                light[i] += (side > 0 ? 1 : 1 - cover) * (face[i] + rim[i] * edge + shine);
+            }
+            all += (1 - all) * cover;
+        }
+        // Android wants the colour without what it covers, and light alone covers nothing
+        all = Math.min(1, Math.max(all, Math.max(light[0], Math.max(light[1], light[2]))));
+        int colour = (int) (255 * all * there);
+        for (float part : light) colour = colour << 8 | (int) (255 * Math.min(1, part / all));
+        return colour;
+    }
+
+    /** Much quicker than Math.pow, and there are a hundred thousand of them. */
+    private static float eighth(float number) {
+        if (number <= 0) return 0;
+        float four = number * number * number * number;
+        return four * four;
+    }
+
+    private void drawOnce(Canvas canvas, Bitmap bar, float seen) {
+        if (seen <= 0) return;
+        fill(fade(Color.WHITE, seen));
+        drawInto(canvas, bar, -AROUND, -AROUND, bar.getWidth() - AROUND, bar.getHeight() - AROUND);
     }
 
     private void drawMachine(Canvas canvas, float seen, long now) {
@@ -328,7 +443,7 @@ final class OrbMenu extends Menu {
         }
         canvas.save();
         canvas.translate(0, placePosition[line] * ROW);
-        drawBar(canvas, rowShape, 1, seen * (0.92f + 0.08f * (float) Math.sin(now / 420.0)));
+        drawOnce(canvas, lightRow, seen * (0.92f + 0.08f * (float) Math.sin(now / 420.0)));
         canvas.restore();
         for (int i = (int) scroll; i <= scroll + ROWS && i < items.size(); i++) {
             boolean chosen = close(i, placePosition[line]) > 0.5f;
@@ -427,8 +542,8 @@ final class OrbMenu extends Menu {
         return name.toUpperCase(Locale.ROOT).replace('1', 'I');
     }
 
-    private void drawPlate(Canvas canvas, Path shape, Shader colours, float seen) {
-        fill(fade(Color.WHITE, seen));
+    private void drawPlate(Canvas canvas, Path shape, Shader colours) {
+        fill(Color.WHITE);
         paint.setShader(colours);
         canvas.drawPath(shape, paint);
         paint.setShader(null);

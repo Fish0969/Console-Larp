@@ -57,6 +57,9 @@ public final class ConsoleLarpTest {
         check(ours.started() && ours.installed() && ours.style().equals("2 0") && ours.isHome() && ours.isOn(), "our menu is the home screen");
         check(ours.only(List.of(GOOGLE, "not.here"), true).equals(List.of(GOOGLE)), "the one of Google is off");
         ConsoleLarp.Look google = look(GOOGLE + "/.home.HomeActivity", "", GOOGLE + "/.home.HomeActivity", "");
+        check(ConsoleLarp.asks("ActivityRecord{1 u0 com.android.vending/com.google.android.finsky.protectdialogs.activity.PlayProtectDialogsActivity} t1}")
+                && ConsoleLarp.asks("ActivityRecord{1 u0 com.android.packageinstaller/.PackageInstallerActivity t1}")
+                && !ConsoleLarp.asks("ActivityRecord{1 u0 " + OURS + "/.HomeActivity t1}"), "the TV asks if it may install an app");
         check(!google.isOn() && google.only(List.of(GOOGLE), false).size() == 1, "the normal Android TV");
         check(!look(GOOGLE + "/.home.HomeActivity", "", OURS + "/.HomeActivity", "").isOn(), "only open is not on");
 
@@ -68,11 +71,16 @@ public final class ConsoleLarpTest {
         check(own.builtInHomes().equals(List.of(GOOGLE)) && ours.builtInHomes().equals(List.of(GOOGLE)), "the one that the TV came with, on or off");
         check(ConsoleLarp.ownApps(ours).stream().anyMatch(app -> app.id().equals(GOOGLE) && app.builtIn() && !app.canBeDeleted()), "it is there too, but it stays on the TV");
         check(look("com.android.tv.settings/.system.FallbackHome", "", "", "").builtInHomes().stream().noneMatch(app -> app.contains("settings")), "the black page is not a home screen");
+        // A real Google TV with its launcher off: its setup is the home screen for Android, but shows nothing
+        String setup = "com.google.android.tungsten.setupwraith/.RecoveryActivity";
+        check(look(setup, "", OURS + "/.HomeActivity", GOOGLE).homeless() && !look(setup, "my.launcher", "", GOOGLE).homeless(), "the setup is no home screen");
+        check(look(setup, "", "", GOOGLE).builtInHomes().equals(List.of(GOOGLE)), "the setup is not on the Custom page");
         ConsoleLarp.Look custom = look("my.launcher/.Home", "my.launcher", "my.launcher/.Home", GOOGLE, "other.one my.launcher");
         check(custom.homeApp().equals("my.launcher") && custom.isCustom("my.launcher") && !custom.isOn(), "one from the Custom page is on");
         check(!custom.hasOwnHome() && custom.onScreen("my.launcher") && !custom.onScreen("launcher"), "ours may take its place again");
         check(!own.isCustom("") && !own.isCustom("my.launcher"), "without a click there it belongs to the user");
         testApk();
+        testAi();
 
         String ads = "com.google.android.tvrecommendations", offers = "com.mitv.tvhome.oemtab";
         ConsoleLarp.Look removed = new ConsoleLarp.Look("ads=" + ads + "\nall=package:" + ads + " package:" + offers
@@ -92,6 +100,8 @@ public final class ConsoleLarpTest {
         check(ours.shows("") && ours.shows("2 0") && !ours.shows("0 5") && !ours.isOld(), "which version is on the TV");
         check(!google.shows("2 0"), "a menu that is not on the screen");
         check(new ConsoleLarp.Look("style=2").isOld(), "an app without versions");
+        ConsoleLarp.Look first = new ConsoleLarp.Look("version=package:" + OURS + ".test versionCode:9 package:" + OURS + " versionCode:1");
+        check(first.isBehind(2) && !first.isBehind(1) && !first.isBehind(0) && !new ConsoleLarp.Look("version=").isBehind(2), "a newer app for the TV");
         List<String> keys = ConsoleLarp.CATEGORIES.stream().flatMap(category -> category.versions().stream()).map(ConsoleLarp.Version::key).toList();
         check(keys.stream().distinct().count() == keys.size(), "two buttons for the same version");
         for (String key : keys) check(new File("pc/pictures/" + key.replace(' ', '-') + ".jpg").isFile(), "the picture of " + key);
@@ -105,7 +115,59 @@ public final class ConsoleLarpTest {
         check(ConsoleLarp.ending("C:\\a.b\\Moving.GIF").equals("gif") && ConsoleLarp.ending("photo.jpeg").equals("jpg")
                 && ConsoleLarp.ending("film.mp4").isEmpty() && ConsoleLarp.ending("gif.exe").isEmpty(), "which files a TV can show");
         testGif();
+        testProfile();
         System.out.println("Computer: OK");
+    }
+
+    private static void testProfile() throws IOException {
+        check(ConsoleLarp.playerName("  Nagy\tő \n").equals("Nagy ő") && ConsoleLarp.playerName("a".repeat(50)).length() == 20
+                && ConsoleLarp.playerName(" ").isEmpty(), "the name of the user");
+        java.awt.image.BufferedImage wide = new java.awt.image.BufferedImage(300, 100, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int x = 100; x < 200; x++) for (int y = 0; y < 100; y++) wide.setRGB(x, y, 0xFF0000);
+        java.awt.image.BufferedImage face = ConsoleLarp.face(wide);
+        check(face.getWidth() == 256 && face.getHeight() == 256 && face.getRGB(3, 128) == 0xFFFF0000 && face.getRGB(252, 128) == 0xFFFF0000, "the middle of a picture");
+        Path chrome = Files.createTempDirectory("chrome"), profile = Files.createDirectory(chrome.resolve("Profile 1"));
+        Files.createDirectory(chrome.resolve("Default"));
+        check(ConsoleLarp.googleFaces(chrome.toFile()).isEmpty() && ConsoleLarp.googleFaces(new File("not-here")).isEmpty(), "nobody is logged in");
+        File picture = profile.resolve("Google Profile Picture.png").toFile();
+        javax.imageio.ImageIO.write(wide, "png", picture);
+        check(ConsoleLarp.googleFaces(chrome.toFile()).size() == 1, "the picture of an account");
+        testGooglePlayer(chrome);
+        Files.delete(picture.toPath());
+        for (Path folder : List.of(profile, chrome.resolve("Default"), chrome)) Files.delete(folder);
+    }
+
+    /** @param chrome has the picture of "Profile 1", and the made-up accounts are written into it */
+    private static void testGooglePlayer(Path chrome) throws IOException {
+        Path state = chrome.resolve("Local State");
+        String tv = "User UserInfo{0:Owner:c13}:\n  Accounts: 2\n    Account {name=Some app, type=com.example}\n    Account {name=Second.One@example.com, type=com.google}\n";
+        ConsoleLarp.Player player = ConsoleLarp.googlePlayer(chrome.toFile(), tv);
+        check(player != null && player.name().equals("Second.One") && player.picture() == null, "a computer without Chrome");
+        check(ConsoleLarp.googlePlayer(chrome.toFile(), "  Accounts: 1\n    Account {name=Some app, type=com.example}") == null, "a TV without a Google account");
+        String first = "\"Default\": {\"user_name\": \"first@example.com\"}", second = "\"Profile 1\": {\"user_name\": \"second.one@example.com\"}",
+                nobody = "\"Profile 2\": {\"user_name\": \"\", \"name\": \"Work\"}";
+        Files.writeString(state, "{\"profile\": {\"info_cache\": {" + first + ", " + second + ", " + nobody + "}}}");
+        player = ConsoleLarp.googlePlayer(chrome.toFile(), tv);
+        check(player != null && player.name().equals("Second.One") && player.picture().getWidth() == 256, "Chrome has a picture of the same account");
+        player = ConsoleLarp.googlePlayer(chrome.toFile(), tv.replace("Second", "other"));
+        check(player != null && player.name().equals("other.One") && player.picture() == null, "never the picture of another account");
+        // The second account of a profile is only in its own files
+        Path settings = chrome.resolve("Default/Preferences"), avatars = Files.createDirectories(chrome.resolve("Default/Accounts/Avatar Images"));
+        Files.writeString(settings, "{\"account_info\": [{\"account_id\": \"11\", \"email\": \"first@example.com\"}, 3, {\"account_id\": \"22\", \"email\": \"Other.one@example.com\"}]}");
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(40, 40, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", avatars.resolve("22").toFile());
+        player = ConsoleLarp.googlePlayer(chrome.toFile(), tv.replace("Second", "other"));
+        check(player != null && player.picture() != null && player.picture().getWidth() == 256, "the picture of the second account of a profile");
+        check(ConsoleLarp.googleFaces(chrome.toFile()).size() == 2, "both can be chosen");
+        Files.writeString(settings, "{\"account_info\": [{\"account_id\": \"../22\", \"email\": \"other.one@example.com\"}]}");
+        player = ConsoleLarp.googlePlayer(chrome.toFile(), tv.replace("Second", "other"));
+        check(player != null && player.picture() == null, "only files of that folder");
+        for (Path part : List.of(settings, avatars.resolve("22"), avatars, avatars.getParent())) Files.delete(part);
+        for (String broken : new String[]{"", "{", "[]", "{\"profile\": 3}", "{\"profile\": {\"info_cache\": {\"Default\": 1}}}"}) {
+            Files.writeString(state, broken);
+            player = ConsoleLarp.googlePlayer(chrome.toFile(), tv);
+            check(player != null && player.picture() == null, "a file that cannot be understood: " + broken);
+        }
+        Files.delete(state);
     }
 
     /** Our own app is a home screen too, when it was built it is a good example. */
@@ -232,6 +294,64 @@ public final class ConsoleLarpTest {
         String answer = problem(() -> ConsoleLarp.small(easy));
         check(answer.isEmpty() || answer.contains("broken"), "half of a GIF: " + answer);
         small.delete();
+    }
+
+    /** The part for Claude and ChatGPT. */
+    private static void testAi() throws IOException {
+        String json = "{\"a\":[1,-2.50,true,null,\"ő \\\"\\\\\\n\\u0041\"],\"b\":{},\"c\":[]}";
+        Object read = ConsoleLarp.Json.read(json);
+        check(ConsoleLarp.Json.write(read, false).equals("{\"a\":[1,-2.50,true,null,\"ő \\\"\\\\\\u000aA\"],\"b\":{},\"c\":[]}"), "JSON: " + ConsoleLarp.Json.write(read, false));
+        check(ConsoleLarp.Json.read(ConsoleLarp.Json.write(read, true)).equals(read), "JSON for people is the same");
+        for (String broken : List.of("", "{", "[1,]", "{\"a\" 1}", "{} x", "\"a", "tru", "\"\\x\"", "[".repeat(5000))) {
+            check(problem(() -> ConsoleLarp.Json.read(broken)).contains("JSON"), "broken JSON: " + broken);
+        }
+        check(ConsoleLarp.tools().size() == 14, "the list of tools can be read");
+
+        // Both files belong to other programs, so everything else in them has to stay
+        List<String> start = List.of("C:\\Program Files\\java.exe", "-Dx=C:\\Játék\\pc", "mcp"), moved = List.of("java", "mcp");
+        Path claude = Files.createTempFile("claude", ".json"), chatGpt = Files.createTempFile("chatgpt", ".toml");
+        Files.writeString(claude, "{\"mcpServers\": {\"other\": {\"command\": \"x\"}}, \"preferences\": {\"size\": 1.50}}");
+        Object before = ConsoleLarp.Json.read(Files.readString(claude));
+        ConsoleLarp.connectClaude(claude.toFile(), start);
+        check(ConsoleLarp.knowsClaude(claude.toFile(), start) && !ConsoleLarp.knowsClaude(claude.toFile(), moved), "Claude is connected");
+        check(Files.readString(claude).contains("\"other\"") && Files.readString(claude).contains("1.50"), "the rest of Claude stays");
+        ConsoleLarp.connectClaude(claude.toFile(), null);
+        check(ConsoleLarp.Json.read(Files.readString(claude)).equals(before), "Claude is as it was");
+        Files.writeString(claude, "{ broken");
+        check(!problem(() -> ConsoleLarp.connectClaude(claude.toFile(), start)).isEmpty() && Files.readString(claude).equals("{ broken"), "a broken file is not touched");
+
+        for (String end : new String[]{"\n", "\r\n"}) {
+            String others = "model = \"x\"" + end + end + "[mcp_servers.other]" + end + "command = \"y\"" + end + end + "# mine" + end + "[last]" + end + "a = [1]" + end;
+            Files.writeString(chatGpt, others);
+            ConsoleLarp.connectChatGpt(chatGpt.toFile(), moved);
+            Files.writeString(chatGpt, Files.readString(chatGpt) + "[mcp_servers.console-larp.tools.build_app]\napproval_mode = \"approve\"\n\n# after\n[more]\nb = 1\n");
+            ConsoleLarp.connectChatGpt(chatGpt.toFile(), start);
+            String text = Files.readString(chatGpt);
+            check(ConsoleLarp.knowsChatGpt(chatGpt.toFile(), start) && !ConsoleLarp.knowsChatGpt(chatGpt.toFile(), moved), "ChatGPT is connected");
+            check(text.split("\\[mcp_servers\\.console-larp", -1).length == 2 && text.contains("\"-Dx=C:\\\\Játék\\\\pc\""), "only once, with the right path: " + text);
+            ConsoleLarp.connectChatGpt(chatGpt.toFile(), null);
+            check(Files.readString(chatGpt).replace("\r", "").equals(others.replace("\r", "") + "\n# after\n[more]\nb = 1\n"), "ChatGPT is as it was: " + Files.readString(chatGpt));
+        }
+        Files.delete(claude);
+        Files.delete(chatGpt);
+
+        String good = ConsoleLarp.safe("<svg><defs><linearGradient id='g'/></defs><rect fill='url(#g)' width='9'/><use href='#g'/></svg>", 1920, 1080);
+        check(good.contains("http://www.w3.org/2000/svg") && good.contains("0 0 1920 1080") && good.contains("url(#g)"), "a drawing: " + good);
+        for (String bad : List.of("<script>x</script>", "<image href='file:///C:/a.png'/>", "<foreignObject/>", "<rect onload='x'/>", "<use href='http://a/b#c'/>",
+                "<rect fill='url( \"http://a/b\")'/>", "<style>@import 'a.css';</style>", "<rect style='fill:u\\72l(a)'/>", "<set attributeName='href' to='a'/>", "<feImage href='#a'/>", "<a href='#b'/>")) {
+            check(!problem(() -> ConsoleLarp.safe("<svg>" + bad + "</svg>", 100, 100)).isEmpty(), "not allowed in a drawing: " + bad);
+        }
+        check(problem(() -> ConsoleLarp.safe("<!DOCTYPE svg [<!ENTITY a SYSTEM 'file:///C:/a'>]><svg>&a;</svg>", 100, 100)).contains("broken"), "no other files in a drawing");
+
+        for (String name : List.of("app/src/main/res/values/strings.xml", "app/build.gradle", "pc/ConsoleLarp.java", "tests/New.java",
+                "homes/castle/app/src/main/java/own/castle/Home.java", "homes/castle/app/build.gradle", "homes/castle/app/src/main/assets/page.html")) {
+            check(problem(() -> ConsoleLarp.code(name, ConsoleLarp.TEXTS)).isEmpty(), "can be changed: " + name);
+        }
+        check(problem(() -> ConsoleLarp.code("homes/castle/app/src/main/assets/loop.mp4", ConsoleLarp.MEDIA)).isEmpty(), "a film can be added");
+        for (String name : List.of("../x/app/src/A.java", "app/src/../../Readme.md", ".env", "pc/start.bat", "settings.gradle", "/etc/a.java", "app/src/a:b.java",
+                "homes/../apps/a/app/src/A.java", "homes/castle/gradlew.bat", "homes/castle/app/build/a.java", "homes/../../a.java", "app/src/main/res/raw/a.ogg")) {
+            check(!problem(() -> ConsoleLarp.code(name, ConsoleLarp.TEXTS)).isEmpty(), "out of reach: " + name);
+        }
     }
 
     private interface Work {

@@ -1,17 +1,25 @@
 package io.github.fish0969.consolelarp;
 
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Environment;
+import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.List;
@@ -53,9 +61,12 @@ final class Tv {
             facts.remote = device.getName();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && device.getBatteryState().isPresent()) {
                 float full = device.getBatteryState().getCapacity();
-                if (full >= 0) facts.battery = Math.round(full * 100);
+                // 0 only means that nobody knows it: an empty one would not be connected
+                if (full > 0) facts.battery = Math.round(full * 100);
             }
+            if (facts.battery < 0) facts.battery = bluetoothBattery(context, facts.remote);
         }
+        facts.player = playerName(context);
 
         SharedPreferences saved = saved(context);
         PackageManager pm = context.getPackageManager();
@@ -115,6 +126,40 @@ final class Tv {
         for (Facts.Trophy trophy : facts.earned()) if (trophy.earned > told) facts.fresh.add(0, trophy);
         editor.putLong("told", now).apply();
         return facts;
+    }
+
+    /**
+     * The battery of a remote control that is connected over Bluetooth, or -1. Before Android 14 only Bluetooth knows it, and
+     * there is no public way to ask. From Android 12 on it needs a permission, which the program on the computer gives us.
+     */
+    private static int bluetoothBattery(Context context, String remote) {
+        BluetoothManager bluetooth = context.getSystemService(BluetoothManager.class);
+        if (bluetooth == null || bluetooth.getAdapter() == null) return -1;
+        try {
+            for (BluetoothDevice device : bluetooth.getAdapter().getBondedDevices()) {
+                // One remote control is several devices for Android: "Name Keyboard", "Name Mouse"
+                if (device.getName() == null || !remote.startsWith(device.getName())) continue;
+                int full = (int) BluetoothDevice.class.getMethod("getBatteryLevel").invoke(device);
+                if (full > 0) return full;
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.i("ConsoleLarp", "The battery of the remote control stays unknown: " + e);
+        }
+        return -1;
+    }
+
+    /** The name and the picture of the user, from the program on the computer. Null when there is none. */
+    private static String playerName(Context context) {
+        try (BufferedReader file = new BufferedReader(new FileReader(new File(context.getExternalFilesDir(null), "player")))) {
+            String name = file.readLine();
+            return name == null || name.trim().isEmpty() ? null : name.trim();
+        } catch (IOException e) {
+            return null; // Nobody wrote one
+        }
+    }
+
+    static Bitmap playerPicture(Context context) {
+        return BitmapFactory.decodeFile(new File(context.getExternalFilesDir(null), "player.png").getPath());
     }
 
     /** All trophies with their texts, not yet when they were earned. */

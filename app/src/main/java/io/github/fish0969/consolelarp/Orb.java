@@ -4,7 +4,7 @@ import java.util.Arrays;
 import java.util.Random;
 
 /**
- * The glass machine behind OrbMenu as a body in space: a ball with shells and blades around it, small balls on cables,
+ * The glass machine behind OrbMenu as a body in space: a ball with shells and blades around it, cords to the small balls,
  * and the housing of the list. Everything is calculated here once, Wave draws it, and orb.vert moves it and says what it
  * is made of. Plain numbers without Android, so that the preview can draw it too.
  */
@@ -26,13 +26,15 @@ final class Orb {
     static final int MOST_BALLS = 7;
 
     /** What a body is, orb.vert knows the same numbers. */
-    private static final int WEB = 0, BALL_GLASS = 1, CORE = 2, SHELL = 3, BLADE = 4, TUNNEL = 5, HOOP = 6, SMALL = 7, HOSE = 8,
+    private static final int WEB = 0, BALL_GLASS = 1, CORE = 2, SHELL = 3, BLADE = 4, TUNNEL = 5, HOOP = 6, HOSE = 8,
             PLATE = 9, BOX = 10, HALO = 11, CORD = 12;
 
     /** Eight numbers for every point: where it is, where its surface looks, what it is, and which one of them. */
     static final int NUMBERS = 8;
     float[] points = new float[NUMBERS * 24000];
     short[] corners = new short[3 * 40000];
+    /** Where the cords begin in corners, which only the first page has, and where the things of the list begin. */
+    final int smallFrom, listFrom;
     private int pointCount, cornerCount;
 
     /** A surface: u and v go from 0 to 1, and to gets the three numbers of the place. */
@@ -42,19 +44,21 @@ final class Orb {
 
     Orb() {
         addWeb();
-        add(HALO, 0, 40, 6, (u, v, to) -> round(to, u, 0.6 + 1.6 * v, 0));
-        for (double[] ring : new double[][]{{RING / BALL[2], 0.006}, {1.74, 0.010}, {1.44, 0.012}}) {
-            add(HOOP, ring[0] > 1.8 ? 1 : 0, 90, 5, (u, v, to) -> ring(to, u, v, ring[0], ring[1]));
+        add(HALO, 0, 24, 5, (u, v, to) -> round(to, u, 0.6 + 1.6 * v, 0));
+        for (double[] ring : new double[][]{{RING / BALL[2], 0.010}, {1.74, 0.013}, {1.44, 0.014}}) {
+            add(HOOP, ring[0] > 1.8 ? 1 : 0, 64, 4, (u, v, to) -> ring(to, u, v, ring[0], ring[1]));
         }
-        add(HOOP, 0, 90, 5, (u, v, to) -> ring(to, u, v, 1.59, 0.11, 0.02));
+        add(HOOP, 0, 64, 8, (u, v, to) -> ring(to, u, v, 1.59, 0.11, 0.02));
         for (double angle : new double[]{-1.42, -3.02, 1.50}) addBlade(angle);
         addTunnel();
-        add(CORE, 0, 32, 20, (u, v, to) -> ball(to, u, v, 0.88));
-        add(BALL_GLASS, 0, 56, 34, (u, v, to) -> ball(to, u, v, 1));
+        add(CORE, 0, 22, 12, (u, v, to) -> ball(to, u, v, 0.88));
+        add(BALL_GLASS, 0, 48, 20, (u, v, to) -> ball(to, u, v, 1));
         addShell(-2.55, -1.18, 0.98, 0.20);
         addShell(1.05, 2.62, 0.92, -0.16);
         for (int side = -1; side <= 1; side += 2) addClaw(side * 0.56);
-        for (int i = 0; i < MOST_BALLS; i++) addSmall(i);
+        smallFrom = cornerCount;
+        for (int i = 0; i < MOST_BALLS; i++) addCord(i);
+        listFrom = cornerCount;
         addBox();
         addHousing();
         points = Arrays.copyOf(points, pointCount * NUMBERS);
@@ -101,14 +105,14 @@ final class Orb {
 
     /** Cells like in a honeycomb, but crooked, on the wall of a deep tunnel. */
     private void addWeb() {
-        int around = 84, rows = 23;
+        int around = 66, rows = 17;
         Random random = new Random(4);
         double[][][] at = new double[rows][around][];
         for (int row = 0; row < rows; row++) {
             for (int i = 0; i < around; i++) {
                 double angle = 2 * Math.PI * (i + 0.60 * (random.nextDouble() - 0.5)) / around;
                 // Up where a line goes up, down where it goes down: then the cells have six corners and not four
-                double far = 70 * Math.pow(1.145, row + ((i + row) % 2 == 0 ? 0.17 : -0.17) + 0.42 * (random.nextDouble() - 0.5));
+                double far = 104 * Math.pow(1.18, row + ((i + row) % 2 == 0 ? 0.17 : -0.17) + 0.42 * (random.nextDouble() - 0.5));
                 at[row][i] = new double[]{far * Math.cos(angle), far * Math.sin(angle), far};
             }
         }
@@ -144,12 +148,12 @@ final class Orb {
             double across = Math.cos(2 * Math.PI * v) * wide, thick = Math.sin(2 * Math.PI * v) * 0.055 * (1.1 - u);
             place(to, far, across + bend - 0.08, thick + 0.35 * u * u + across * 0.5, angle);
         };
-        add(BLADE, 0, 26, 14, leaf);
+        add(BLADE, 0, 18, 10, leaf);
         // A slot in it
-        add(BLADE, 1, 28, 5, (u, v, to) -> {
+        add(BLADE, 1, 20, 4, (u, v, to) -> {
             double turn = 2 * Math.PI * u, small = 2 * Math.PI * v, far = 0.66 + 0.17 * Math.cos(turn);
             double across = 0.062 * Math.sin(turn);
-            place(to, 1.06 + 1.08 * far + 0.012 * Math.cos(small), across + 0.30 * far * far - 0.08, 0.35 * far * far + across * 0.5 + 0.012 * Math.sin(small), angle);
+            place(to, 1.06 + 1.08 * far + 0.016 * Math.cos(small), across + 0.30 * far * far - 0.08, 0.35 * far * far + across * 0.5 + 0.016 * Math.sin(small), angle);
         });
     }
 
@@ -157,7 +161,7 @@ final class Orb {
     private void addTunnel() {
         for (int i = 0; i < 6; i++) {
             double size = 0.17 + 0.055 * i + (i % 2) * 0.03, deep = 0.80 - 0.23 * i, thick = i % 2 == 0 ? 0.030 : 0.014;
-            add(TUNNEL, 0, 40, 6, (u, v, to) -> {
+            add(TUNNEL, 0, 26, 4, (u, v, to) -> {
                 ring(to, u, v, size, thick);
                 to[2] += deep;
                 lean(to);
@@ -165,7 +169,7 @@ final class Orb {
         }
         for (int i = 0; i < 3; i++) {
             double angle = 0.5 + i * 2 * Math.PI / 3;
-            add(TUNNEL, 1, 14, 10, (u, v, to) -> {
+            add(TUNNEL, 1, 9, 8, (u, v, to) -> {
                 double far = 0.24 + 0.62 * u, wide = 0.10 + 0.05 * Math.cos(4 * Math.PI * u);
                 place(to, far, Math.cos(2 * Math.PI * v) * wide, 0.52 - 0.95 * u + Math.sin(2 * Math.PI * v) * 0.05, angle);
                 lean(to);
@@ -175,7 +179,7 @@ final class Orb {
 
     /** A thick piece of glass that lies around the ball, between two angles. */
     private void addShell(double from, double until, double high, double tilt) {
-        add(SHELL, tilt > 0 ? 0 : 1, 34, 24, (u, v, to) -> {
+        add(SHELL, tilt > 0 ? 0 : 1, 26, 16, (u, v, to) -> {
             double angle = from + (until - from) * u;
             // Around the edge: over the outer side and back on the inner one
             double turn = 2 * Math.PI * v, across = Math.cos(turn), out = Math.sin(turn);
@@ -190,36 +194,20 @@ final class Orb {
 
     /** A round bulge with a ring at the right side of the ball. */
     private void addClaw(double angle) {
-        add(SHELL, 2, 28, 14, (u, v, to) -> {
+        add(SHELL, 2, 20, 10, (u, v, to) -> {
             ball(to, u, v, 1);
             place(to, 0.97 + 0.17 * to[2], 0.33 * to[0], 0.42 + 0.33 * to[1], angle);
         });
-        add(SHELL, 2, 30, 6, (u, v, to) -> {
+        add(SHELL, 2, 22, 4, (u, v, to) -> {
             ring(to, u, v, 0.20, 0.022);
             place(to, 1.11 + to[2], to[0], 0.42 + to[1], angle);
         });
     }
 
-    /** A small ball in its clamp, with an eye inside and its cord. Its middle is 0, orb.vert knows where it belongs. */
-    private void addSmall(int index) {
-        add(SMALL, index, 24, 16, (u, v, to) -> ball(to, u, v, 1));
-        for (double[] eye : new double[][]{{0.30, 0.045, 0.35}, {0.55, 0.02, -0.2}}) {
-            add(SMALL, index, 22, 6, (u, v, to) -> {
-                ring(to, u, v, eye[0], eye[1]);
-                to[0] -= 0.10;
-                to[1] += 0.18;
-                to[2] += eye[2];
-            });
-        }
-        for (int i = 0; i < 3; i++) {
-            double from = -2.5 + i * 2.1, wide = i == 1 ? 1.0 : 0.62;
-            add(SMALL, index, 12, 8, (u, v, to) -> {
-                double angle = from + wide * u, turn = 2 * Math.PI * v;
-                round(to, angle / (2 * Math.PI), 1.15 + 0.11 * Math.cos(turn), 0.30 * Math.sin(turn));
-            });
-        }
+    /** The cord from the big ball to a small one. orb.vert knows where it belongs. */
+    private void addCord(int index) {
         // Only how far along it is, and where around it
-        add(CORD, index, 40, 4, (u, v, to) -> {
+        add(CORD, index, 20, 3, (u, v, to) -> {
             to[0] = u;
             to[1] = Math.cos(2 * Math.PI * v);
             to[2] = Math.sin(2 * Math.PI * v);
@@ -230,7 +218,7 @@ final class Orb {
     private void addBox() {
         double[][] boxes = {{1.30, 1.42, 60, -190}, {1.20, 1.28, 90, -150}, {1.07, 1.10, 30, -90}};
         for (double[] box : boxes) {
-            add(BOX, 0, 60, 6, (u, v, to) -> {
+            add(BOX, 0, 60, 3, (u, v, to) -> {
                 frame(to, u, SCREEN_WIDE * box[0], SCREEN_HIGH * box[1]);
                 to[2] = box[2] + (box[3] - box[2]) * v;
                 double narrow = 1 - 0.10 * v;
@@ -247,7 +235,7 @@ final class Orb {
         });
         for (int i = 0; i < 2; i++) {
             double y = SCREEN_Y - 52 + i * 104;
-            add(BOX, 0, 16, 10, (u, v, to) -> {
+            add(BOX, 0, 8, 8, (u, v, to) -> {
                 to[0] = 405 + 110 * u;
                 to[1] = y + (26 - 8 * Math.sin(Math.PI * u)) * Math.cos(2 * Math.PI * v);
                 to[2] = -70 - 60 * u + 26 * Math.sin(2 * Math.PI * v);
@@ -272,7 +260,7 @@ final class Orb {
         hose(4, -330, 176, -40, -360, 90, -60, -190, 60, -80, -130, 130, -30);
         for (int i = 0; i < 2; i++) {
             double x = 92 + 44 * i;
-            add(HOSE, 1, 14, 10, (u, v, to) -> {
+            add(HOSE, 1, 10, 6, (u, v, to) -> {
                 ball(to, u, v, 11);
                 to[0] += x;
                 to[1] += 832;
@@ -283,7 +271,7 @@ final class Orb {
 
     /** A cable along a curve with four points. */
     private void hose(double thick, double... at) {
-        add(HOSE, 0, 34, 6, (u, v, to) -> {
+        add(HOSE, 0, 22, 4, (u, v, to) -> {
             double r = 1 - u;
             for (int i = 0; i < 3; i++) to[i] = r * r * r * at[i] + 3 * r * r * u * at[i + 3] + 3 * r * u * u * at[i + 6] + u * u * u * at[i + 9];
             to[1] += thick * Math.cos(2 * Math.PI * v);

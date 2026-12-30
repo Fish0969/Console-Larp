@@ -20,7 +20,13 @@ import javax.microedition.khronos.opengles.GL10;
 /** The moving background, drawn by the graphics chip. The looks are in the files in assets. */
 final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
 
-    private static final int ALONG = 160, ACROSS = 128;
+    /** The grid. The sky is so soft that every eighth point is enough for it. */
+    private static final int ALONG = 64, ACROSS = 128, COARSE = 8, FINE = ALONG * ACROSS * 6;
+    /**
+     * The chips of cheap TVs are very weak, so it has few lines and 30 pictures a second. Everything here is soft and slow,
+     * nobody sees that. When it still takes too long there are even fewer lines, but not for the ball: its edges are sharp.
+     */
+    private static final int LINES = 540, FEWEST_LINES = 360, TOO_LONG = 14;
 
     /** After this many seconds every movement is back where it started: 100 times 2 pi. */
     private static final double LOOP = 628.3185;
@@ -31,10 +37,14 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
     private volatile float[] colours = Sky.of(Sky.ON_SILK, 0);
     private int grid, triangles;
     /** The glass machine, made when it is seen for the first time. */
-    private int orb, orbPoints, orbCorners, orbSize;
+    private int orb, orbPoints, orbCorners, orbSmall, orbList, orbSize;
     private int width = 1920, height = 1080;
     /** How often the silk is drawn, each time a bit higher, to get smooth edges. */
     private int layers = 1;
+    private int frames, slow;
+    private volatile boolean weak;
+    private boolean running;
+    private final Runnable next = this::next;
 
     Wave(Context context) {
         super(context);
@@ -42,19 +52,70 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
         setEGLConfigChooser(this::chooseSmoothEdges);
         setPreserveEGLContextOnPause(true);
         setRenderer(this);
+        setRenderMode(RENDERMODE_WHEN_DIRTY);
+    }
+
+    /**
+     * Every second picture of the screen gets a new background. The ball is more work and needs fewer while it only sways,
+     * and even fewer while the menu moves in front of it, because that has to be smooth.
+     */
+    private void next() {
+        removeCallbacks(next);
+        if (!running || getVisibility() != VISIBLE) return;
+        requestRender();
+        boolean sways = look == Sky.ON_ORB && Orb.start == 1 && Orb.depth % 1 == 0;
+        postOnAnimationDelayed(next, !sways ? 25 : Orb.position % 1 == 0 ? 45 : 90);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        running = true;
+        next();
+    }
+
+    @Override
+    public void onPause() {
+        running = false;
+        super.onPause();
+    }
+
+    @Override
+    public void setVisibility(int visibility) {
+        super.setVisibility(visibility);
+        next();
     }
 
     /** @param look what lies on the sky, and @param colour its colour, both as in Sky */
     void setLook(int look, int colour) {
         this.look = look;
         colours = Sky.of(look, colour);
+        setLines();
+    }
+
+    /** The screen makes it large again, that costs nothing. */
+    private void setLines() {
+        int lines = weak && look != Sky.ON_ORB ? FEWEST_LINES : LINES;
+        if (getHeight() > lines) getHolder().setFixedSize(getWidth() * lines / getHeight(), lines);
     }
 
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
-        // shortcut: never more than 1080 lines, go down to 720 if a weak TV turns out to be slow
-        if (height > 1080) getHolder().setFixedSize(width * 1080 / height, 1080);
+        setLines();
+    }
+
+    /** Once a second it waits until the chip is ready, to see how long it takes. */
+    private void watch(long from) {
+        if (weak || look == Sky.ON_ORB || ++frames % 30 > 0) return;
+        GLES20.glFinish();
+        long took = (System.nanoTime() - from) / 1000000;
+        slow = took > TOO_LONG ? slow + 1 : 0;
+        if (slow < 3) return;
+        weak = true;
+        layers = 1;
+        Log.i("ConsoleLarp", "The background takes " + took + " ms, now it has " + FEWEST_LINES + " lines");
+        post(this::setLines);
     }
 
     /** With smooth edges (4 samples) if the device can do it, without them if not. */
@@ -66,7 +127,6 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
             EGLConfig[] found = new EGLConfig[1];
             int[] count = new int[1];
             if (egl.eglChooseConfig(display, wanted, found, 1, count) && count[0] > 0) {
-                // shortcut: four times the work, lower it if a device without smooth edges is too slow
                 layers = samples > 0 ? 1 : 4;
                 return found[0];
             }
@@ -88,11 +148,14 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
                 points.putFloat(x / (float) ALONG).putFloat(y / (float) ACROSS);
             }
         }
-        ByteBuffer corners = buffer(ALONG * ACROSS * 6 * 2);
-        for (int y = 0; y < ACROSS; y++) {
-            for (int x = 0; x < ALONG; x++) {
-                int a = y * (ALONG + 1) + x, b = a + ALONG + 1;
-                for (int corner : new int[]{a, a + 1, b, b, a + 1, b + 1}) corners.putShort((short) corner);
+        // First all of them, then the few for the sky
+        ByteBuffer corners = buffer(2 * (FINE + FINE / COARSE / COARSE));
+        for (int step = 1; step <= COARSE; step += COARSE - 1) {
+            for (int y = 0; y < ACROSS; y += step) {
+                for (int x = 0; x < ALONG; x += step) {
+                    int a = y * (ALONG + 1) + x, b = a + step * (ALONG + 1);
+                    for (int corner : new int[]{a, a + step, b, b, a + step, b + step}) corners.putShort((short) corner);
+                }
             }
         }
         int[] ids = new int[2];
@@ -110,6 +173,12 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     @Override
     public void onDrawFrame(GL10 unused) {
+        long from = System.nanoTime();
+        drawAll();
+        watch(from);
+    }
+
+    private void drawAll() {
         float time = (float) (SystemClock.uptimeMillis() / 1000.0 % LOOP);
         GLES20.glDisable(GLES20.GL_BLEND);
         draw(sky, time, 0, 1);
@@ -142,6 +211,8 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glGenBuffers(2, ids, 0);
         orbPoints = upload(GLES20.GL_ARRAY_BUFFER, ids[0], points);
         orbCorners = upload(GLES20.GL_ELEMENT_ARRAY_BUFFER, ids[1], corners);
+        orbSmall = body.smallFrom;
+        orbList = body.listFrom;
         orbSize = body.corners.length;
     }
 
@@ -161,7 +232,11 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
             from += size;
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, orbCorners);
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, orbSize, GLES20.GL_UNSIGNED_SHORT, 0);
+        // Only what is seen now, orb.vert hides the cords and the list at the same places of the way
+        float now = Orb.depth;
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, orbSmall, GLES20.GL_UNSIGNED_SHORT, 0);
+        if (now < 0.56f) GLES20.glDrawElements(GLES20.GL_TRIANGLES, orbList - orbSmall, GLES20.GL_UNSIGNED_SHORT, orbSmall * 2);
+        if (now > 0.09f) GLES20.glDrawElements(GLES20.GL_TRIANGLES, orbSize - orbList, GLES20.GL_UNSIGNED_SHORT, orbList * 2);
     }
 
     /** @param up how much higher, @param light how much of the light */
@@ -182,7 +257,8 @@ final class Wave extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(place);
         GLES20.glVertexAttribPointer(place, 2, GLES20.GL_FLOAT, false, 0, 0);
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, triangles);
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, ALONG * ACROSS * 6, GLES20.GL_UNSIGNED_SHORT, 0);
+        boolean all = program != sky;
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, all ? FINE : FINE / COARSE / COARSE, GLES20.GL_UNSIGNED_SHORT, all ? 0 : FINE * 2);
     }
 
     private static ByteBuffer buffer(int bytes) {

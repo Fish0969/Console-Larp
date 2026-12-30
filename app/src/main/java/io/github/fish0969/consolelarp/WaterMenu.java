@@ -286,7 +286,7 @@ final class WaterMenu extends Menu {
         float spread = Math.min(1.3f, width / 1440);
         fill(fade(BAR, 0.93f));
         canvas.drawRect(0, 0, width, 112, paint);
-        write(canvas, getContext().getString(R.string.player), width / 2 - 620 * spread, 78, 52, Color.WHITE, Paint.Align.LEFT);
+        write(canvas, player(), width / 2 - 620 * spread, 78, 52, Color.WHITE, Paint.Align.LEFT);
         text.setShadowLayer(0, 0, 0, 0);
         write(canvas, valueOf(Settings.ACTION_DATE_SETTINGS), width / 2 + 620 * spread, 78, 48, 0xFF141414, Paint.Align.RIGHT);
         text.setShadowLayer(3, 3, 3, 0x90101830);

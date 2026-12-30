@@ -70,7 +70,6 @@ final class TileMenu extends Menu {
             {Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS, R.drawable.line_apps, Color.WHITE, GREY, BLACK_GREY},
             {Settings.ACTION_DATE_SETTINGS, R.drawable.line_date, Color.WHITE, GREY, BLACK_GREY},
             {Settings.ACTION_SETTINGS, R.drawable.line_settings, Color.WHITE, GREY, BLACK_GREY},
-            {Apps.STYLE, R.drawable.line_style, Color.WHITE, GREY, BLACK_GREY},
     };
 
     /** The rows from top to bottom. */
@@ -142,7 +141,7 @@ final class TileMenu extends Menu {
         if (tiles.size() > MOST_TILES) tiles.subList(MOST_TILES, tiles.size()).clear();
         if (!tiles.isEmpty()) tiles.add(own(ALL, R.string.all_software));
         home.clear();
-        home.add(Collections.singletonList(own(PLAYER, R.string.player)));
+        home.add(Collections.singletonList(new Apps.Item(PLAYER, player(), "", new Intent(), null)));
         home.add(tiles);
         home.add(round);
 
@@ -433,7 +432,7 @@ final class TileMenu extends Menu {
         int circle = (int) look[2];
         fill(theme == 1 && circle == Color.WHITE ? BLACK_CIRCLE : circle);
         canvas.drawCircle(x, y, size, paint);
-        drawIcon(canvas, (int) look[1], x, y, icon, (int) look[3 + theme]);
+        if (!item.id.equals(PLAYER) || !drawFace(canvas, x, y, 2 * size, true, 1)) drawIcon(canvas, (int) look[1], x, y, icon, (int) look[3 + theme]);
         if (chosen == 0) return;
         size += 3 + 6 * settle * chosen;
         stroke(fade(RING[theme], chosen), 7);
@@ -527,7 +526,7 @@ final class TileMenu extends Menu {
         canvas.drawRect(SIDE_WIDE + 60, HEAD_Y, width, USED_Y - 14, paint);
         fill(USER_COLOUR);
         canvas.drawCircle(USED_X + 74, 268, 74, paint);
-        drawIcon(canvas, R.drawable.line_user, USED_X + 74, 268, 98, Color.WHITE);
+        if (!drawFace(canvas, USED_X + 74, 268, 148, true, 1)) drawIcon(canvas, R.drawable.line_user, USED_X + 74, 268, 98, Color.WHITE);
         text.setTextAlign(Paint.Align.LEFT);
         text.setTextSize(50);
         text.setColor(LETTERS[theme]);
@@ -649,12 +648,12 @@ final class TileMenu extends Menu {
         canvas.drawRect(0, FOOT_Y, width, 1080, paint);
         fill(DIVIDER[theme]);
         canvas.drawRect(45, FOOT_Y - 1, width - 45, FOOT_Y + 1, paint);
-        // Four lights, and the first one is on for the first player
-        for (int i = 0; i < 4; i++) {
-            fill(i == 0 ? 0xFF7DC832 : 0xFFB9BABB);
-            canvas.drawRect(80, 996 + i * 15, 90, 1006 + i * 15, paint);
-        }
-        drawIcon(canvas, R.drawable.line_remote, 138, 1025, 72, LETTERS[theme]);
+        // In words: four small lights, as for the first player, looked like an empty battery
+        drawIcon(canvas, R.drawable.line_remote, 112, 1025, 72, LETTERS[theme]);
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setTextSize(34);
+        text.setColor(LETTERS[theme]);
+        canvas.drawText(facts.battery < 0 ? getContext().getString(R.string.connected) : getContext().getString(R.string.battery, facts.battery), 160, 1037, text);
 
         float x = drawHint(canvas, width - 94, false, chosen().about == null ? R.string.start : R.string.select);
         if (!page.isEmpty()) drawHint(canvas, x - 60, true, R.string.back);

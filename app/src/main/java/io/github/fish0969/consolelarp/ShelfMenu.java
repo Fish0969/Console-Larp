@@ -522,8 +522,8 @@ final class ShelfMenu extends ScoreMenu {
         float x = LEFT + USER, words = x + USER + 20;
         fill(GREEN);
         canvas.drawCircle(x, TOP_Y, USER, paint);
-        drawIcon(canvas, R.drawable.line_user, x, TOP_Y, 40, Color.WHITE);
-        float wide = write(canvas, say(R.string.player), words, 99, 23, normal, WORDS[look], Paint.Align.LEFT);
+        if (!drawFace(canvas, x, TOP_Y, 2 * USER, true, 1)) drawIcon(canvas, R.drawable.line_user, x, TOP_Y, 40, Color.WHITE);
+        float wide = write(canvas, player(), words, 99, 23, normal, WORDS[look], Paint.Align.LEFT);
         text.setTypeface(bold);
         text.setTextSize(15);
         String badge = level.toUpperCase();

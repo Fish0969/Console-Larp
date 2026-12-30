@@ -20,8 +20,6 @@
 
     <string name="tv">System Settings</string>
     <string name="tv_about">Opens all settings of this system.</string>
-    <string name="style">Menu Style</string>
-    <string name="style_about">Changes how this menu looks.</string>
     <string name="display">Display Settings</string>
     <string name="display_about">Adjusts the picture.</string>
     <string name="sound">Sound Settings</string>
@@ -204,6 +202,9 @@
     <string name="achievement_unlocked">Achievement unlocked</string>
     <string name="how_to_earn">How to earn it</string>
     <string name="unlocked">Unlocked</string>
+    <string name="locked">Locked</string>
+    <string name="my_achievements">My Achievements</string>
+    <string name="unlocked_of">%1$d of %2$d achievements unlocked (%3$d%%)</string>
     <string name="latest_apps">Latest Apps</string>
     <string name="all_software">All Software</string>
     <string name="activity">Activity</string>

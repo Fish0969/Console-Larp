@@ -12,7 +12,7 @@ uniform mediump vec2 uLayer;
 uniform vec4 uOrb;
 // The big ball: its middle and its size
 uniform vec3 uBall;
-// The small balls: how many, the chosen one, from one to the next, and how far from the middle of the big one
+// The small balls and their cords: how many, the chosen one, from one to the next, and how far from the middle of the big one
 uniform vec4 uList;
 varying vec3 vSide;
 varying vec3 vEye;
@@ -107,31 +107,22 @@ void main() {
             n.yz = turn(n.yz, pitch);
         }
         p = p * uBall.z + vec3(uBall.xy - vec2(0.0, 540.0), 0.0);
-    } else if (kind < 7.5 || kind > 11.5) {
-        // A small ball, or its cord
+    } else if (kind > 11.5) {
+        // The cord of a small ball. The balls are drawn by OrbMenu, sharper than this whole picture can be
         float y = (which - (uList.x - 1.0) * 0.5) * uList.z, x = sqrt(max(0.0, uList.w * uList.w - y * y));
         float near = max(0.0, 1.0 - abs(which - uList.y)), there = step(which, uList.x - 0.5);
         float come = smoothstep(0.45 + 0.04 * which, 0.72 + 0.04 * which, start);
         vec3 middle = vec3(uBall.xy - vec2(0.0, 540.0) + vec2(x, y), 0.0);
-        if (kind < 7.5) {
-            float angle = 0.35 * sway(0.41, which * 1.7) + 0.9 * near;
-            p.xz = turn(p.xz, angle);
-            n.xz = turn(n.xz, angle);
-            p = middle + p * (43.0 + 5.0 * near) * come;
-            vRim = vec4(mix(vec3(0.40, 0.58, 0.16), vec3(0.62, 0.74, 0.26), near), 1.9);
-            vFace = mix(vec4(0.006, 0.030, 0.0, 0.50), vec4(0.105, 0.125, 0.080, 0.45), near);
-            vShine = 0.66;
-        } else {
-            // It grows out of the ball
-            float s = min(p.x, come), r = 1.0 - s, down = y < 0.0 ? -1.0 : 1.0;
-            vec3 a = vec3(uBall.xy - vec2(0.0, 540.0) + vec2(x, y) * (uBall.z * 0.97 / uList.w), 40.0);
-            vec3 b = a + vec3(70.0 + 10.0 * sway(0.33, which), down * 60.0, 90.0);
-            vec3 c = middle + vec3(-150.0, down * -34.0 + 14.0 * sway(0.29, which * 2.0), 60.0);
-            p = r * r * r * a + 3.0 * r * r * s * b + 3.0 * r * s * s * c + s * s * s * (middle - vec3(38.0, 0.0, 0.0))
-                    + vec3(0.6 * aPlace.y, aPlace.y, aPlace.z) * 2.0;
-            n = vec3(0.0, aPlace.yz);
-            vRim = vec4(0.20, 0.36, 0.08, 1.0);
-            vFace = vec4(mix(vec3(0.16, 0.32, 0.05), vec3(0.42, 0.56, 0.10), near), 0.5);        }
+        // It grows out of the big ball
+        float s = min(p.x, come), r = 1.0 - s, down = y < 0.0 ? -1.0 : 1.0;
+        vec3 a = vec3(uBall.xy - vec2(0.0, 540.0) + vec2(x, y) * (uBall.z * 0.97 / uList.w), 40.0);
+        vec3 b = a + vec3(70.0 + 10.0 * sway(0.33, which), down * 60.0, 90.0);
+        vec3 c = middle + vec3(-150.0, down * -34.0 + 14.0 * sway(0.29, which * 2.0), 60.0);
+        p = r * r * r * a + 3.0 * r * r * s * b + 3.0 * r * s * s * c + s * s * s * (middle - vec3(38.0, 0.0, 0.0))
+                + vec3(0.6 * aPlace.y, aPlace.y, aPlace.z) * 2.0;
+        n = vec3(0.0, aPlace.yz);
+        vRim = vec4(0.20, 0.36, 0.08, 1.0);
+        vFace = vec4(mix(vec3(0.16, 0.32, 0.05), vec3(0.42, 0.56, 0.10), near), 0.5);
         seen *= first * there;
     } else {
         // The housing of the list swings in like a door. Then it is exactly where the menu writes

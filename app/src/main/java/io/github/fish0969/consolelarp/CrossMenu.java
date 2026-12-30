@@ -125,22 +125,21 @@ final class CrossMenu extends Menu {
         }
 
         List<List<Apps.Item>> all = new ArrayList<>(), lists = new ArrayList<>();
-        int start = loaded.size() - 1, home = 0, games = -1;
+        int home = 0, games = -1;
         for (int i = 0; i < loaded.size(); i++) {
             all.add(new ArrayList<>(loaded.get(i).items));
             int kind = loaded.get(i).kind;
-            if (kind == Apps.VIDEO) start = i;
             if (kind == Apps.HOME) home = i;
             if (kind == Apps.GAMES) games = i;
         }
         addFolder(all, lists, games < 0 ? home : games, "trophies", R.string.trophies, R.drawable.line_trophy, trophies());
         addFolder(all, lists, home, "news", R.string.whats_new, R.drawable.line_news, news());
         all.addAll(lists);
-        setLines(all, start, stayOn);
+        setLines(all, home, stayOn);
 
-        // Our own items are above the first real one, as if somebody had just gone past them
+        // Our own items are above the first real one, as if somebody had just gone past them. Only Home starts at its very first
         for (int i = 0; i < loaded.size(); i++) {
-            if (i == line && chosenId().equals(stayOn)) continue;
+            if (i == home || i == line && chosenId().equals(stayOn)) continue;
             while (place[i] < all.get(i).size() - 1 && isOwn(all.get(i).get(place[i]))) place[i]++;
             placePosition[i] = place[i];
         }

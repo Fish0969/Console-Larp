@@ -568,7 +568,8 @@ final class ChannelMenu extends ScoreMenu {
     private void drawTitle(Canvas canvas, String name, float y, float size, float near, float alpha) {
         text.setTypeface(bold);
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(size);
+        // In steps, because the letters of every new size have to be made first, and that is slow on a TV
+        text.setTextSize(2 * Math.round(size / 2));
         shadowText(canvas, name, LIST_X, y, Color.WHITE, alpha);
         fill(fade(0xFFE2E8DA, near * near * near * Math.min(1, alpha)));
         box.set(LIST_X - 22, y - 30, LIST_X - 6, y - 14);
@@ -579,6 +580,7 @@ final class ChannelMenu extends ScoreMenu {
     private void drawStatus(Canvas canvas, float width) {
         fill(Color.WHITE);
         drawInto(canvas, user, width - 243, 96, width - 145, 194);
+        drawFace(canvas, width - 194, 145, 92, false, 1);
         text.setTypeface(normal);
         text.setTextSize(37);
         text.setTextAlign(Paint.Align.RIGHT);

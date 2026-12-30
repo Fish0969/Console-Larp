@@ -23,7 +23,7 @@ import java.util.function.Consumer;
 final class FlatMenu extends ScoreMenu {
 
     // Looks: change these freely. Two versions: the usual tile, a light one, and the page behind the settings
-    private static final int[][] COLOURS = {{0xFF0A3697, 0xFF1970FE, 0xFF070D20}, {0xFF0B5E0B, 0xFF16A016, 0xFF061206}};
+    private static final int[][] COLOURS = {{0xFF0B5E0B, 0xFF16A016, 0xFF061206}, {0xFF0A3697, 0xFF1970FE, 0xFF070D20}};
     private static final int GREY = 0xFF4A4A4A, DARK = 0xFF262626, QUIET = 0xFF8E8E8E, DIM = 0xFF5F5F5F;
     // Tiles: how big, the room between them, where the first row is, and how far from the left the first one is
     private static final float TILE = 217, GAP = 7, STEP = TILE + GAP, TOP = 302, LEFT = 45, WIDE = 383, GROUP = 64;
@@ -394,7 +394,7 @@ final class FlatMenu extends ScoreMenu {
         write(canvas, String.valueOf(news.size()), LEFT + 50, 103, 26, normal, Color.WHITE, Paint.Align.CENTER);
         fill(GREY);
         canvas.drawRect(LEFT + 73, 61, LEFT + 139, 127, paint);
-        drawIcon(canvas, R.drawable.line_user, LEFT + 106, 94, 48, Color.WHITE);
+        if (!drawFace(canvas, LEFT + 106, 94, 66, false, 1)) drawIcon(canvas, R.drawable.line_user, LEFT + 106, 94, 48, Color.WHITE);
         write(canvas, clock(), width - 58, 110, 46, thin, Color.WHITE, Paint.Align.RIGHT);
     }
 
@@ -498,9 +498,9 @@ final class FlatMenu extends ScoreMenu {
         canvas.drawRect(box, paint);
         fill(GREY);
         canvas.drawRect(box.left, box.top, box.right, box.top + TILE, paint);
-        drawIcon(canvas, R.drawable.line_user, box.centerX(), box.top + TILE / 2, 150, 0xFFD8D8D8);
+        if (!drawFace(canvas, box.centerX(), box.top + TILE / 2, TILE, false, 1)) drawIcon(canvas, R.drawable.line_user, box.centerX(), box.top + TILE / 2, 150, 0xFFD8D8D8);
         float x = box.left + 15, right = box.right - 15, y = box.top + TILE;
-        write(canvas, say(R.string.player), x, y + 44, 30, normal, Color.WHITE, TILE - 30);
+        write(canvas, player(), x, y + 44, 30, normal, Color.WHITE, TILE - 30);
         drawIcon(canvas, R.drawable.line_star, x + 13, y + 84, 26, Color.WHITE);
         write(canvas, score, x + 36, y + 93, 27, normal, Color.WHITE, Paint.Align.LEFT);
         write(canvas, level, x, y + 160, 24, normal, Color.WHITE, Paint.Align.LEFT);

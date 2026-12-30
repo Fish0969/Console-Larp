@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
 import android.hardware.input.InputManager;
 import android.os.Bundle;
 import android.util.Log;
@@ -42,7 +43,8 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
     private Menu menu;
     private List<Apps.Column> columns;
     private Facts facts;
-    private int style, colour;
+    private int style, colour, wishes;
+    private boolean resumed;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -59,7 +61,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
         setContentView(screen);
         // Only a new start may bring a style. When Android restores us, the same old intent comes again
         if (state != null || !takeStyle(getIntent())) setStyle(getPreferences(MODE_PRIVATE).getInt("style", 0), -1);
-        showStyle();
+        put(make(style, colour));
     }
 
     /** The program on the computer starts us again with a number when a style is chosen there. */
@@ -67,8 +69,21 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         int before = style * 100 + colour;
-        if (takeStyle(intent) && style * 100 + colour != before) showStyle();
-        else showBehind(); // Maybe there is another wallpaper
+        boolean chosen = takeStyle(intent);
+        if (chosen && style * 100 + colour != before) {
+            showStyle();
+        } else {
+            // The Home button, or the same style again
+            if (chosen || intent.hasCategory(Intent.CATEGORY_HOME)) goHome();
+            showBehind(); // Maybe there is another wallpaper
+        }
+        if (intent.hasExtra("player")) load(); // Another name or picture of the user
+    }
+
+    private void goHome() {
+        if (!menu.touched) return;
+        menu.goHome();
+        if (columns != null) menu.load(columns, facts, null);
     }
 
     /** @return false when there is no style in it that we know */
@@ -123,53 +138,74 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
         wave.setVisibility(show && (style == 0 || style == ROW || style == ORB || style == SHELF) ? View.VISIBLE : View.GONE);
     }
 
-    /** Puts the menu of the chosen style on the screen, with the same thing chosen as before. */
+    /**
+     * Makes the menu of the chosen style. It starts at its home page, like a console that was switched on.
+     * Its pictures take up to half a second on a TV, so they are not made where the screen is drawn: the menu before goes on until then.
+     */
     private void showStyle() {
-        String stayOn = null;
-        if (menu != null) {
-            // An own page of a style, as its library, is somewhere else in the next one: then that starts at its beginning
-            stayOn = menu.chosenId();
-            if (stayOn != null && stayOn.startsWith("own:")) stayOn = null;
-            screen.removeView(menu);
-        }
+        int number = style, shade = colour, wide = screen.getWidth(), high = screen.getHeight(), wish = ++wishes;
+        List<Apps.Column> apps = columns;
+        Facts known = facts;
+        loader.execute(() -> {
+            Menu made = make(number, shade);
+            // Its size already now, because it decides which apps are seen
+            made.layout(0, 0, wide, high);
+            if (apps != null) made.load(apps, known, null);
+            runOnUiThread(() -> {
+                if (wish != wishes || isDestroyed()) return; // Somebody has chosen another one meanwhile
+                if (columns != apps) made.load(columns, facts, null);
+                put(made);
+            });
+        });
+    }
+
+    private Menu make(int style, int colour) {
         switch (style) {
-            case 1: menu = new TileMenu(this, this::open, sounds::move, colour); break;
-            case 2: menu = new PageMenu(this, this::open, sounds::move); break;
-            case 3: menu = new ChannelMenu(this, this::open, sounds::move); break;
-            case 4: menu = new BladeMenu(this, this::open, sounds::move); break;
-            case 5: menu = new BubbleMenu(this, this::open, sounds::move); break;
-            case 6: menu = new CubeMenu(this, this::open, sounds::move); break;
-            case ROW: menu = new RowMenu(this, this::open, sounds::move); break;
-            case 8: menu = new CoverMenu(this, this::open, sounds::move); break;
-            case ORB: menu = new OrbMenu(this, this::open, sounds::move); break;
-            case 10: menu = new GridMenu(this, this::open, sounds::move); break;
-            case SHELF: menu = new ShelfMenu(this, this::open, sounds::move, colour); break;
-            case 12: menu = new PosterMenu(this, this::open, sounds::move); break;
-            case 13: menu = new GlassMenu(this, this::open, sounds::move); break;
-            case 14: menu = new FlatMenu(this, this::open, sounds::move, colour); break;
-            case 15: menu = new WaterMenu(this, this::open, sounds::move); break;
-            case BLOCKS: menu = new BlockMenu(this, this::open, sounds::move, colour); break;
-            default: menu = new CrossMenu(this, this::open, sounds::move, colour);
+            case 1: return new TileMenu(this, this::open, sounds::move, colour);
+            case 2: return new PageMenu(this, this::open, sounds::move);
+            case 3: return new ChannelMenu(this, this::open, sounds::move);
+            case 4: return new BladeMenu(this, this::open, sounds::move);
+            case 5: return new BubbleMenu(this, this::open, sounds::move);
+            case 6: return new CubeMenu(this, this::open, sounds::move);
+            case ROW: return new RowMenu(this, this::open, sounds::move);
+            case 8: return new CoverMenu(this, this::open, sounds::move);
+            case ORB: return new OrbMenu(this, this::open, sounds::move);
+            case 10: return new GridMenu(this, this::open, sounds::move);
+            case SHELF: return new ShelfMenu(this, this::open, sounds::move, colour);
+            case 12: return new PosterMenu(this, this::open, sounds::move);
+            case 13: return new GlassMenu(this, this::open, sounds::move);
+            case 14: return new FlatMenu(this, this::open, sounds::move, colour);
+            case 15: return new WaterMenu(this, this::open, sounds::move);
+            case BLOCKS: return new BlockMenu(this, this::open, sounds::move, colour);
+            default: return new CrossMenu(this, this::open, sounds::move, colour);
         }
+    }
+
+    private void put(Menu made) {
+        if (menu != null) screen.removeView(menu);
+        menu = made;
         showBehind();
         screen.addView(menu);
         menu.requestFocus();
-        // Its size already now, because it decides which apps are seen
-        menu.layout(0, 0, screen.getWidth(), screen.getHeight());
-        if (columns != null) menu.load(columns, facts, stayOn);
+        menu.setRunning(resumed);
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        // Every time, because an app may have been installed or removed since
+        load(); // Every time, because an app may have been installed or removed since
+    }
+
+    private void load() {
         loader.execute(() -> {
             List<Apps.Column> loaded = Apps.load(this);
             Facts measured = Tv.load(this, loaded);
+            Bitmap face = Tv.playerPicture(this);
             runOnUiThread(() -> {
+                Menu.setFace(face);
                 columns = loaded;
                 facts = measured;
-                menu.load(loaded, measured, menu.chosenId());
+                menu.load(loaded, measured, menu.touched ? menu.chosenId() : null);
                 for (Facts.Trophy trophy : measured.fresh) {
                     menu.tell(R.drawable.line_trophy, getString(R.string.trophy_earned), trophy.name);
                 }
@@ -200,6 +236,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         wave.onResume();
+        resumed = true;
         menu.setRunning(true);
         getSystemService(InputManager.class).registerInputDeviceListener(this, null);
     }
@@ -207,6 +244,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
     @Override
     protected void onPause() {
         getSystemService(InputManager.class).unregisterInputDeviceListener(this);
+        resumed = false;
         menu.setRunning(false);
         wave.onPause();
         super.onPause();
@@ -233,13 +271,6 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
     }
 
     private void open(Apps.Item item) {
-        if (item.id.equals(Apps.STYLE)) {
-            sounds.open();
-            setStyle((style + 1) % COLOURS.length, -1);
-            showStyle();
-            menu.setRunning(true);
-            return;
-        }
         sounds.open();
         // The pages of Android often lie over the menu, so it stays there
         if (item.about != null) start(item);

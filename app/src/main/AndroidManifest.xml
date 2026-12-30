@@ -8,6 +8,10 @@
     <!-- Only to show whether the TV is online -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Only for the battery of the remote control, see Tv. The program on the computer allows the second one -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
     <!-- Only for removing ads, see AdBlocker -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
@@ -44,13 +48,7 @@
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape">
 
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
-            </intent-filter>
-
-            <!-- This makes it possible to choose the app as the home screen -->
+            <!-- This makes it a home screen. It is only that, so no other home screen shows it between its apps -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />

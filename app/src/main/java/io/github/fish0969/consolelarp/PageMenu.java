@@ -187,7 +187,12 @@ final class PageMenu extends ScoreMenu {
                         softColours(item.picture.bitmap, wide / BIG_HIGH), null));
             }
         }
-        setMenu(lines, 0, spotPlace, stayOn == null && !recent.isEmpty() ? recent.get(0).id : stayOn);
+        // It starts on the big tile in the middle: the news, or without any the last app
+        setMenu(lines, 0, spotPlace, stayOn == null && spotPlace < 0 && !recent.isEmpty() ? recent.get(0).id : stayOn);
+        if (stayOn == null && spotPlace >= 0 && !inside) {
+            place[0] = spotPlace;
+            placePosition[0] = spotPlace;
+        }
     }
 
     @Override
@@ -542,7 +547,7 @@ final class PageMenu extends ScoreMenu {
     private void drawCard(Canvas canvas, float left, float top, float right, float bottom) {
         fill(Color.WHITE);
         drawInto(canvas, cardBack, left, top, right, bottom);
-        drawIcon(canvas, R.drawable.line_user, left + 135, top + 152, 250, 0xFFD8DBDC);
+        if (!drawFace(canvas, left + 125, top + 132, 194, false, 1)) drawIcon(canvas, R.drawable.line_user, left + 135, top + 152, 250, 0xFFD8DBDC);
         text.setTypeface(thin);
         text.setTextAlign(Paint.Align.RIGHT);
         text.setTextSize(88);
@@ -617,7 +622,7 @@ final class PageMenu extends ScoreMenu {
         drawIcon(canvas, R.drawable.line_trophy, width - 208, 113, 32, STATUS);
         fill(USER);
         canvas.drawRect(width - 179, 60, width - 115, 124, paint);
-        drawIcon(canvas, R.drawable.line_user, width - 147, 94, 53, STATUS);
+        if (!drawFace(canvas, width - 147, 92, 64, false, 1)) drawIcon(canvas, R.drawable.line_user, width - 147, 94, 53, STATUS);
 
         fill(inside ? BACK_BUTTON : BUTTON);
         canvas.drawCircle(224, 980, 23, paint);

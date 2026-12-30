@@ -61,7 +61,7 @@ final class GlassMenu extends Menu {
     private final Map<String, Integer> pages = loadPageIcons();
     private final Bitmap glow = ScoreMenu.drawGlow(), inside = drawInside(), tile = drawTile(false), bright = drawTile(true);
     private final PorterDuffXfermode light = new PorterDuffXfermode(PorterDuff.Mode.ADD);
-    private final LinearGradient[] shine = new LinearGradient[EDGES.length];
+    private final LinearGradient[] shine = new LinearGradient[EDGES.length], bands = new LinearGradient[EDGES.length / 2];
     private final LinearGradient plate =new LinearGradient(0, PLATE_Y, 0, PLATE_Y + PLATE_HIGH, PLATE_TOP, PLATE_BOTTOM, Shader.TileMode.CLAMP);
 
     /** The side where the cube has turned to, or -1 while all four words are seen. The last one stays known on the way back. */
@@ -91,7 +91,10 @@ final class GlassMenu extends Menu {
 
     GlassMenu(Context context, Consumer<Apps.Item> open, Runnable moved) {
         super(context, open, moved);
-        for (int i = 0; i < EDGES.length; i++) shine[i] = shineOf(EDGES[i]);
+        for (int i = 0; i < EDGES.length; i++) {
+            shine[i] = shineOf(EDGES[i]);
+            if (i % 2 > 0) bands[i / 2] = shineOf(blend(EDGES[i - 1], EDGES[i], 0.5f));
+        }
         text.setStrokeJoin(Paint.Join.ROUND);
     }
 
@@ -379,10 +382,15 @@ final class GlassMenu extends Menu {
         if (far < 0.9f) canvas.drawPath(path, paint);
         // Thick glass is wide and soft at its edges, with thin lines of colour in it
         for (int i = 0; i < EDGES.length; i++) {
+            if (i % 2 == 0) {
+                // One wide band for two lines. From 20 real points on, Android draws such a band without the graphics chip,
+                // and that is what made this menu slow
+                paint.setShader(bands[i / 2]);
+                outline(size, axis, sign, EDGES_IN[i] + 0.04f);
+                stroke(fade(Color.WHITE, near ? 0.4f : 0.22f), Math.min(size * 0.075f, 19 * 1080f / getHeight()));
+                canvas.drawPath(path, paint);
+            }
             paint.setShader(shine[i]);
-            outline(size, axis, sign, EDGES_IN[i] + 0.02f);
-            stroke(fade(Color.WHITE, near ? 0.2f : 0.11f), size * 0.075f);
-            canvas.drawPath(path, paint);
             outline(size, axis, sign, EDGES_IN[i]);
             stroke(fade(Color.WHITE, near ? 0.55f : 0.28f), size * 0.014f);
             canvas.drawPath(path, paint);

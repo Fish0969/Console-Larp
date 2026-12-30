@@ -23,9 +23,6 @@ final class Apps {
 
     static final int HOME = 0, SETTINGS = 1, PHOTOS = 2, MUSIC = 3, VIDEO = 4, GAMES = 5, NETWORK = 6, APPS = 7;
 
-    /** The id of the page that changes the style of the menu. The others are pages of Android. */
-    static final String STYLE = "style";
-
     /** The shop for apps. */
     static final String STORE = "com.android.vending";
 
@@ -40,7 +37,6 @@ final class Apps {
             {HOME, R.drawable.page_dream, R.string.dream, R.string.dream_about, Settings.ACTION_DREAM_SETTINGS},
 
             {SETTINGS, R.drawable.page_tv, R.string.tv, R.string.tv_about, Settings.ACTION_SETTINGS},
-            {SETTINGS, R.drawable.page_style, R.string.style, R.string.style_about, STYLE},
             {SETTINGS, R.drawable.page_display, R.string.display, R.string.display_about, Settings.ACTION_DISPLAY_SETTINGS},
             {SETTINGS, R.drawable.page_sound, R.string.sound, R.string.sound_about, Settings.ACTION_SOUND_SETTINGS},
             {SETTINGS, R.drawable.page_date, R.string.date, R.string.date_about, Settings.ACTION_DATE_SETTINGS},
@@ -118,7 +114,10 @@ final class Apps {
                 found.putIfAbsent(info.activityInfo.packageName, info);
             }
         }
-        found.remove(context.getPackageName());
+        // Home screens, ours too, are not apps to start from here. The program on the computer changes them
+        for (ResolveInfo info : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)) {
+            found.remove(info.activityInfo.packageName);
+        }
         // The settings have their own column
         ResolveInfo settings = pm.resolveActivity(new Intent(Settings.ACTION_SETTINGS), 0);
         if (settings != null) found.remove(settings.activityInfo.packageName);
@@ -149,8 +148,7 @@ final class Apps {
             Intent intent = new Intent(id);
             // No TV has all of them. Some have an empty "stub" that only says so
             ResolveInfo target = pm.resolveActivity(intent, 0);
-            boolean usable = target != null && !target.activityInfo.packageName.contains("stub");
-            if (!usable && !id.equals(STYLE)) continue;
+            if (target == null || target.activityInfo.packageName.contains("stub")) continue;
             columns.get((int) page[0]).items.add(new Item(id, context.getString((int) page[2]),
                     context.getString((int) page[3]), intent, Icons.load(context, (int) page[1])));
         }

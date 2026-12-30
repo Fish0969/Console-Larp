@@ -183,6 +183,10 @@ final class CoverMenu extends Menu {
         List<List<Apps.Item>> before = lines;
         int[] placeBefore = place;
         int lineBefore = line;
+        if (before.isEmpty()) {
+            row = HOME;
+            word = false;
+        }
         sort(columns);
         List<List<Apps.Item>> loaded = new ArrayList<>();
         for (int i = 0; i <= LIST; i++) loaded.add(new ArrayList<>());
@@ -220,6 +224,7 @@ final class CoverMenu extends Menu {
         // Nothing blinks when the same app is still chosen after coming back
         shown = shown != null && shown.id.equals(tile().id) ? tile() : null;
         if (shown != null) prepareBig();
+        else bigSeen = 0; // the cards that are still seen belong to an app that is not shown any more
     }
 
     /** Puts the apps and the pages into the lists that the lines are made of. */
@@ -993,7 +998,7 @@ final class CoverMenu extends Menu {
     private void drawUser(Canvas canvas, float x) {
         fill(in(USER_BOTTOM, 1));
         canvas.drawCircle(x, TOP_Y, USER_SIZE, paint);
-        drawIcon(canvas, R.drawable.line_user, x, TOP_Y, 34, in(USER_TOP, 1));
+        if (!drawFace(canvas, x, TOP_Y, 2 * USER_SIZE, true, Color.alpha(in(Color.WHITE, 1)) / 255f)) drawIcon(canvas, R.drawable.line_user, x, TOP_Y, 34, in(USER_TOP, 1));
         fill(in(0xFF101020, 1));
         canvas.drawCircle(x + 17, TOP_Y + 17, 9, paint);
         fill(in(facts.online ? GREEN : GREY, 1));

@@ -1,0 +1,21 @@
+plugins {
+    id 'com.android.application' version '8.13.0'
+}
+
+android {
+    namespace 'own.name'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'own.name'
+        minSdk 24
+        targetSdk 35
+        // The seconds since 2026, so every build is newer than the one on the TV
+        versionCode ((System.currentTimeMillis() / 1000 - 1767225600) as int)
+        versionName '1'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

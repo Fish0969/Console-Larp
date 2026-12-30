@@ -201,6 +201,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
             List<Apps.Column> loaded = Apps.load(this);
             Facts measured = Tv.load(this, loaded);
             Bitmap face = Tv.playerPicture(this);
+            tellComputer("apps", "names=" + Apps.names(this));
             runOnUiThread(() -> {
                 Menu.setFace(face);
                 columns = loaded;

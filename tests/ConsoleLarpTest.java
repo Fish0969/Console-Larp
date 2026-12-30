@@ -83,12 +83,14 @@ public final class ConsoleLarpTest {
         testAi();
 
         String ads = "com.google.android.tvrecommendations", offers = "com.mitv.tvhome.oemtab";
-        ConsoleLarp.Look removed = new ConsoleLarp.Look("ads=" + ads + "\nall=package:" + ads + " package:" + offers
+        ConsoleLarp.Look removed = new ConsoleLarp.Look("ours=" + ads + " gone.app\nall=package:" + ads + " package:" + offers
                 + "\noff=package:" + ads + " package:" + offers);
-        check(removed.removedAds().equals(List.of(ads)), "what the TV switched off itself stays off");
-        check(removed.adsAreOff() && !removed.blocksAds(), "an ad row that we switched off");
-        check(new ConsoleLarp.Look("blocker=io.github.fish0969.consolelarp").adsAreOff(), "Google's home screen without ads");
-        check(!new ConsoleLarp.Look("blocker=com.example.vpn\nads=").adsAreOff(), "the VPN of somebody else");
+        check(removed.removed().equals(List.of(ads)), "what the TV switched off itself stays off");
+        check(new ConsoleLarp.Look("blocker=io.github.fish0969.consolelarp").removed().size() == 1, "Google's home screen without ads");
+        check(new ConsoleLarp.Look("blocker=com.example.vpn\nours=").removed().isEmpty(), "the VPN of somebody else");
+        check(ConsoleLarp.runs("  Last ANR service:\nServiceRecord{b88a73d u0 io.github.fish0969.consolelarp/.AdBlocker}\n    intent={cmp=x}"), "the filter runs");
+        check(!ConsoleLarp.runs("ServiceRecord{b88a73d u0 org.videolan.vlc/.PlaybackService}\n    destroying=true\n  (nothing)"), "a service of another app that is closing");
+        testDebloat();
         check(new ConsoleLarp.Look("power=mWakefulness=Dreaming").asleep()
                 && !new ConsoleLarp.Look("power=mWakefulness=Awake").asleep(), "asleep or awake");
         ConsoleLarp.Look buttons = new ConsoleLarp.Look("services=my.launcher/.Keys:my.launcher2/a.B:my.launcher/a.B$C:my.launcher/x';reboot");
@@ -171,6 +173,32 @@ public final class ConsoleLarpTest {
     }
 
     /** Our own app is a home screen too, when it was built it is a good example. */
+    /** The Debloat page offers what nobody needs, and never what a TV needs. */
+    private static void testDebloat() {
+        String[] needed = {"com.android.vending", "com.android.tv.settings", "com.google.android.tv", "com.sony.dtv.tvx", "com.tcl.tv", "com.tcl.suspension",
+                "org.droidtv.playtv", "com.google.android.katniss", "com.google.android.apps.mediashell", "com.google.android.tv.remote.service",
+                "com.google.android.apps.tv.launcherx", "com.maker.home", "com.maker.tuner", "com.maker.core", "io.github.fish0969.consolelarp", "bad.app;reboot"};
+        String factory = "com.netflix.ninja com.maker.browser com.maker.old com.miui.tv.analytics " + String.join(" ", needed);
+        StringBuilder all = new StringBuilder(), uids = new StringBuilder(), names = new StringBuilder();
+        for (String app : factory.split(" ")) {
+            all.append(" package:").append(app);
+            uids.append(" package:").append(app).append(app.equals("com.maker.core") ? " uid:1000" : " uid:10044");
+            names.append(app).append("|Name of ").append(app).append('|');
+        }
+        String answers = "boot=1\nall=" + all + " package:com.disney.disneyplus\nadded=package:com.disney.disneyplus\nfactory=" + uids
+                + "\nhomes=com.maker.home/.Main\ninputs=com.maker.tuner/.Tuner\nnames=" + names + "com.disney.disneyplus|Disney+|\n";
+        List<ConsoleLarp.Extra> extras = new ConsoleLarp.Look(answers + "off=package:com.maker.old\n").extras();
+        List<String> ids = extras.stream().map(ConsoleLarp.Extra::id).toList();
+        // Our own app stands for the ads of Google's home screen, which is on this TV
+        check(ids.equals(List.of("io.github.fish0969.consolelarp", "com.miui.tv.analytics", "com.netflix.ninja", "com.maker.browser")), "only what a TV does not need: " + ids);
+        check(extras.stream().filter(ConsoleLarp.Extra::advised).count() == 2, "an app that somebody may use has no tick");
+        check(extras.get(3).name().equals("Name of com.maker.browser"), "the name from the TV");
+
+        ConsoleLarp.Look ours = new ConsoleLarp.Look(answers.replaceAll("names=.*", "") + "off=package:com.maker.old\nours=com.maker.old\n");
+        check(ours.extras().stream().anyMatch(extra -> extra.id().equals("com.maker.old")), "what we switched off can come back, also without a name");
+        check(new ConsoleLarp.Look(answers + "provider=feature:com.google.android.tv.operator_tier").extras().isEmpty(), "a rented box is left alone");
+    }
+
     private static void testApk() throws IOException {
         File built = new File("app/build/outputs/apk/debug/app-debug.apk");
         if (built.isFile()) {

@@ -12,7 +12,7 @@ android {
         // Not 36: from there Android no longer calls onBackPressed()
         targetSdk 35
         // One more for every change that has to reach the TVs, then the program for the PC offers an update
-        versionCode 6
+        versionCode 7
         versionName '0.1.0'
     }
     buildTypes {

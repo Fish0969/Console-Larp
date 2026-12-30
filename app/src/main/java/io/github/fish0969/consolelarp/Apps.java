@@ -157,6 +157,23 @@ final class Apps {
         return columns;
     }
 
+    /** The apps with an icon and their names, for the Debloat page on the computer: "one.app|One|other.app|Other|". Also those that are switched off. */
+    static String names(Context context) {
+        PackageManager pm = context.getPackageManager();
+        Map<String, String> names = new LinkedHashMap<>();
+        // Those that are on come first: an app can have a second name that is switched off
+        for (int which : new int[]{0, PackageManager.MATCH_DISABLED_COMPONENTS}) {
+            for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+                for (ResolveInfo info : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(category), which)) {
+                    names.putIfAbsent(info.activityInfo.packageName, info.loadLabel(pm).toString().replaceAll("[|\\p{Cntrl}]", " "));
+                }
+            }
+        }
+        StringBuilder line = new StringBuilder();
+        for (Map.Entry<String, String> app : names.entrySet()) line.append(app.getKey()).append('|').append(app.getValue()).append('|');
+        return line.toString();
+    }
+
     /**
      * For styles whose first page shows a bit of everything: the first three apps are also there, videos first
      * because this is a TV. The network has no list: its settings are with the others, and browsers are apps.

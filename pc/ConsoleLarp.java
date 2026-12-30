@@ -108,12 +108,14 @@ import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JSlider;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileSystemView;
+import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.plaf.basic.BasicSliderUI;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -128,7 +130,7 @@ import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
-/** The program for the computer: finds the TVs, changes the style of the menu, switches it off, and removes ads. */
+/** The program for the computer: finds the TVs, changes the style of the menu, switches it off, and debloats the TV. */
 public final class ConsoleLarp {
 
     /**
@@ -183,13 +185,45 @@ public final class ConsoleLarp {
     private static final String SETUP = "com.google.android.tungsten.setupwraith";
 
     /**
-     * What only brings ads to the home screen. Apps, analytics and everything we are not sure about stay out of this.
-     * On Google TV the ads are a part of the home screen itself, there AdBlocker in our app keeps it from loading them.
+     * Something on a TV that can be switched off on the Debloat page.
+     *
+     * @param id      its package. Our own one stands for the ads of Google's home screen, see AdBlocker in the app
+     * @param advised nobody misses it, so it is ticked from the beginning. Apps that somebody may use never are
      */
-    private static final List<String> ADS = List.of(
-            "com.google.android.tvrecommendations", // Google: the row with sponsored films
-            "com.mitv.tvhome.michannel",            // Xiaomi: a row with its own offers
-            "com.mitv.tvhome.oemtab");              // Xiaomi: a page with its own offers
+    record Extra(String id, String name, String about, boolean advised) {
+    }
+
+    /** What we know. The rest of the apps that came with a TV is found by Look.extras(), and only offered. */
+    private static final List<Extra> EXTRAS = List.of(
+            new Extra("com.google.android.tvrecommendations", "Sponsored row", "The row with sponsored films", true),
+            new Extra("com.mitv.tvhome.michannel", "Mi Channel", "A row with offers of Xiaomi", true),
+            new Extra("com.mitv.tvhome.oemtab", "Xiaomi page", "A page with offers of Xiaomi", true),
+            new Extra("com.miui.tv.analytics", "Xiaomi Analytics", "Tells Xiaomi how the TV is used", true),
+            new Extra("com.miui.analytics", "MIUI Analytics", "Tells Xiaomi how the TV is used", true),
+            new Extra("com.sony.dtv.sonyselect", "Sony Select", "Suggests apps and subscriptions", true),
+            new Extra("com.sony.dtv.promos", "Sony offers", "Advertises offers of Sony", true),
+            new Extra("com.sony.dtv.notificationcenter", "Sony notifications", "Reminds you of other apps of Sony", true),
+            new Extra("tv.alphonso.alphonso_eula", "Alphonso", "Recommendations from what you watch", true),
+            new Extra("com.google.android.feedback", "Google Feedback", "Sends crash reports to Google", true),
+            new Extra("com.google.android.tv.bugreportsender", "Bug reports", "Sends reports of mistakes to Google", true),
+            new Extra("com.mitv.tvhome.atv", "PatchWall", "Films and offers, chosen by Xiaomi", false),
+            new Extra("com.mitv.tvhome.mitvplus", "Mi TV+", "TV channels over the internet", false),
+            new Extra("com.xiaomi.mimusic2", "Mi Music", "Plays music", false),
+            new Extra("com.mitv.gallery", "Xiaomi Gallery", "Shows pictures", false),
+            new Extra("com.mitv.videoplayer", "Xiaomi video player", "Plays your own films", false),
+            new Extra("com.sony.dtv.smarthelp", "Sony Help", "The manual of the TV", false),
+            new Extra("com.google.android.play.games", "Google Play Games", "Games and their achievements", false),
+            new Extra("com.google.android.videos", "Google TV", "Films to buy and to rent", false),
+            new Extra("com.google.android.youtube.tvmusic", "YouTube Music", "Plays music", false),
+            new Extra("com.google.android.youtube.tvunplugged", "YouTube TV", "TV channels, only in the USA", false),
+            new Extra("com.netflix.ninja", "Netflix", "Films and series", false),
+            new Extra("com.amazon.amazonvideo.livingroom", "Prime Video", "Films and series", false),
+            new Extra("com.disney.disneyplus", "Disney+", "Films and series", false),
+            new Extra("com.apple.atve.androidtv.appletv", "Apple TV", "Films and series", false),
+            new Extra("com.spotify.tv.android", "Spotify", "Plays music", false));
+    /** Never offered, even when it has an icon: the TV, its inputs, settings, updates, voice search and the remote control may need it. */
+    private static final Pattern NEEDED = Pattern.compile("(?i)^com\\.android\\.|\\.tv$|\\.gms$|settings|setup|provision|input|source|hdmi|dtv|remote"
+            + "|update|upgrade|\\bota\\b|service|launcher|suspension|webview|katniss|mediashell|mediatek|droidlogic|console-?larp");
 
     private static Version menu(String title, String note, int style, int colour) {
         return new Version(title, note, style, colour, "", 0);
@@ -284,8 +318,8 @@ public final class ConsoleLarp {
     private static final String WALLPAPER_FILE = FILES + "wallpaper", SEEN_FILE = FILES + "wallpaper-seen";
     /** The home screen that was there before ours. It is written down on the TV, so every computer can bring it back. */
     private static final String BEFORE_FILE = "/data/local/tmp/console-larp-before";
-    /** The ads that we switched off, so nothing else is switched on again. */
-    private static final String ADS_FILE = "/data/local/tmp/console-larp-ads";
+    /** What we switched off on the Debloat page, so nothing else is switched on again. In the beginning it was only for ads. */
+    private static final String OFF_FILE = "/data/local/tmp/console-larp-ads";
     /** The home screens that were chosen on the Custom page. Our menu may take the place of these again. */
     private static final String CUSTOM_FILE = "/data/local/tmp/console-larp-custom";
     /** Android keeps the app that is written here running, also after the TV was off. See AdBlocker in the app. */
@@ -299,7 +333,7 @@ public final class ConsoleLarp {
             + "; echo wallpaper=$(cat " + WALLPAPER_FILE + " 2>/dev/null)"
             + "; echo player=$(ls " + FILES + "player 2>/dev/null)"
             + "; echo before=$(cat " + BEFORE_FILE + " 2>/dev/null)"
-            + "; echo ads=$(cat " + ADS_FILE + " 2>/dev/null)"
+            + "; echo ours=$(cat " + OFF_FILE + " 2>/dev/null)"
             + "; echo custom=$(cat " + CUSTOM_FILE + " 2>/dev/null)"
             + "; echo blocker=$(settings get secure " + BLOCKER + ")"
             + "; echo services=$(settings get secure " + SERVICES + ")"
@@ -311,6 +345,12 @@ public final class ConsoleLarp {
             + "; echo all=$(pm list packages)"
             + "; echo added=$(pm list packages -3)"
             + "; echo off=$(pm list packages -d)";
+    /** Only for the Debloat page, a weak TV needs a while for this. The app writes the line with the names itself. */
+    private static final String MORE_QUESTIONS = QUESTIONS
+            + "; echo factory=$(pm list packages -s -U)"
+            + "; echo inputs=$(cmd package query-services --brief -a android.media.tv.TvInputService | grep /)"
+            + "; echo provider=$(pm list features | grep operator_tier)"
+            + "; cat " + FILES + "apps 2>/dev/null";
 
     /** What is on a TV: the answers to the questions above. */
     static final class Look {
@@ -434,19 +474,50 @@ public final class ConsoleLarp {
             return isHome() || homeless() || hasOwnHome() && onScreen();
         }
 
-        /** The ads that we switched off here. */
-        List<String> removedAds() {
-            List<String> ours = List.of(get("ads").split("\\s+"));
-            return only(ADS, true).stream().filter(ours::contains).toList();
-        }
-
         /** The home screen of Google gets no internet, so it cannot load ads. */
         boolean blocksAds() {
             return get("blocker").equals(APP);
         }
 
-        boolean adsAreOff() {
-            return blocksAds() || !removedAds().isEmpty();
+        /** What is switched off on this TV because of us. */
+        List<String> removed() {
+            List<String> removed = new ArrayList<>(only(List.of(get("ours").split("\\s+")), true));
+            if (blocksAds()) removed.add(APP);
+            return removed;
+        }
+
+        /** The box belongs to a company that sells TV channels, and is often only rented. */
+        boolean isRented() {
+            return !get("provider").isEmpty();
+        }
+
+        /** What can be switched off here, or is already because of us. Needs the answers to MORE_QUESTIONS. */
+        List<Extra> extras() {
+            if (isRented()) return List.of();
+            List<String> removed = removed();
+            List<Extra> extras = new ArrayList<>();
+            if (hasGoogleHome() || blocksAds()) extras.add(new Extra(APP, "Ads of Google", "The home screen loads no ads any more", true));
+            for (Extra known : EXTRAS) {
+                // What the user installed is theirs, and what is off without us stays off
+                if (has("all", known.id) && !has("added", known.id) && homeOf(known.id).isEmpty()
+                        && (!has("off", known.id) || removed.contains(known.id))) extras.add(known);
+            }
+            List<String> names = List.of(get("names").split("\\|"));
+            List<Extra> others = new ArrayList<>();
+            for (int i = 0; i + 1 < names.size(); i += 2) {
+                String app = names.get(i);
+                // From 10000 on it is a usual app, below that a part of Android
+                boolean usual = Pattern.compile(" package:" + Pattern.quote(app) + " uid:\\d{5}").matcher(" " + get("factory")).find();
+                if (usual && app.matches("[\\w.]+") && !has("off", app) && homeOf(app).isEmpty() && !get("inputs").contains(app + "/") && !NEEDED.matcher(app).find()
+                        || removed.contains(app)) others.add(new Extra(app, names.get(i + 1).strip(), app, false));
+            }
+            // Without our app on the TV nobody tells the name, but it has to be possible to bring it back
+            for (String app : removed) others.add(new Extra(app, app, "", false));
+            others.sort(Comparator.comparing(extra -> extra.name.toLowerCase(Locale.ROOT)));
+            for (Extra other : others) {
+                if (extras.stream().noneMatch(extra -> extra.id.equals(other.id))) extras.add(other);
+            }
+            return extras;
         }
 
         boolean hasGoogleHome() {
@@ -922,7 +993,7 @@ public final class ConsoleLarp {
     private boolean usable;
     /** The key of the version that the TV showed the last time, or its home screen from the Custom page. */
     private String shownBefore = "";
-    private final Switch power = new Switch("Console Larp"), noAds = new Switch("Remove ads");
+    private final Switch power = new Switch("Console Larp"), clean = new Switch("Debloat");
     /** The line at the bottom, in a small window it takes two rows. */
     private final JLabel message = new JLabel(" ") {
         @Override
@@ -938,6 +1009,7 @@ public final class ConsoleLarp {
     private final Flat install = new Flat("Install Console Larp");
     private final Wallpaper wallpaper;
     private final ProfilePage profile;
+    private final DebloatPage debloat;
 
     ConsoleLarp() {
         Flat help = new Flat("Help"), connect = new Flat("Connect"), behind = new Flat("Wallpaper"), ai = new Flat("AI");
@@ -957,6 +1029,7 @@ public final class ConsoleLarp {
         ai.addActionListener(e -> aiPage.open());
         wallpaper = new Wallpaper();
         profile = new ProfilePage();
+        debloat = new DebloatPage();
         behind.setToolTipText("Your own picture or GIF behind the menu");
         behind.addActionListener(e -> wallpaper.open());
         who.setToolTipText("The name and the picture that the menus on the TV show for you");
@@ -991,14 +1064,11 @@ public final class ConsoleLarp {
             power.on = !power.on;
             click(power.on ? this::turnOn : () -> turnOff(""));
         });
-        noAds.addActionListener(e -> {
-            noAds.on = !noAds.on;
-            boolean remove = noAds.on;
-            click(() -> switchAds(remove));
-        });
+        clean.opens = true;
+        clean.addActionListener(e -> debloat.open());
         JPanel switches = clear(new JPanel(new GridLayout(0, 1, 0, 10)));
         switches.add(power);
-        switches.add(noAds);
+        switches.add(clean);
 
         JPanel top = clear(new JPanel(new BorderLayout(0, 20)));
         top.add(label("Console Larp", thin.deriveFont(36f), TEXT), BorderLayout.NORTH);
@@ -1034,6 +1104,7 @@ public final class ConsoleLarp {
         pages.add(content, "main");
         pages.add(wallpaper, "wallpaper");
         pages.add(profile, "profile");
+        pages.add(debloat, "debloat");
         pages.add(aiPage, "ai");
         pages.add(help(), "help");
         show(List.of(), null, null, false, "Looking for TVs...");
@@ -1131,18 +1202,14 @@ public final class ConsoleLarp {
         on |= ready && look.isCustom(home);
         power.set(usable || on, on, on ? "Off: the normal Android TV comes back."
                 : ownHome ? "On: Console Larp opens, your home screen stays." : "On: Console Larp becomes the home screen.");
-        if (ready && look.adsAreOff()) {
-            noAds.set(true, true, "Off: everything comes back as it was.");
-        } else if (!ready || look.hasGoogleHome() || !look.only(ADS, false).isEmpty()) {
-            noAds.set(ready, false, "No ads on the home screen, even with the menu off.");
-        } else {
-            noAds.set(false, false, "This TV has nothing that we know to bring ads.");
-        }
+        int off = ready ? look.removed().size() : 0;
+        clean.set(ready, off > 0, off == 0 ? "Switch off ads and apps that nobody needs." : off == 1 ? "1 thing is off. Click to change it." : off + " things are off. Click to change it.");
         install.setText(usable ? "Update" : "Install Console Larp");
         install.setVisible(ready && (!usable || look.isBehind(newest)));
         message.setText(text);
         wallpaper.show(usable, ready && look.hasWallpaper(), text, text.equals(notice));
         profile.show(usable, text, text.equals(notice));
+        debloat.show(ready, text, text.equals(notice));
         content.repaint();
     }
 
@@ -1826,6 +1893,8 @@ public final class ConsoleLarp {
 
     /** Something that is on or off, with a text that says what a click does. */
     private final class Switch extends Flat {
+        /** A click opens a page, so there is an arrow instead of the switch. It is green when something is on. */
+        private boolean opens;
         private boolean on;
         private String about = "";
         /** On the left, may be null. */
@@ -1863,6 +1932,14 @@ public final class ConsoleLarp {
             }
             double left = getWidth() - 16 - 48, top = 12;
             canvas.setColor(on ? GREEN : GREY.darker());
+            if (opens) {
+                canvas.setColor(on ? GREEN : TEXT);
+                canvas.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                canvas.draw(new Line2D.Double(left + 36, top + 6, left + 43, top + 13));
+                canvas.draw(new Line2D.Double(left + 43, top + 13, left + 36, top + 20));
+                canvas.dispose();
+                return;
+            }
             canvas.fill(round(left, top, 48, 26, 26));
             canvas.setColor(FRAME);
             canvas.fill(round(left + (on ? 25 : 3), top + 3, 20, 20, 20));
@@ -2389,6 +2466,204 @@ public final class ConsoleLarp {
         }
 
         private final BufferedImage blank = picture("../app/src/main/res/drawable-nodpi/line_user.png");
+    }
+
+    /** The page with everything that can be switched off on this TV. A tick means off. */
+    private final class DebloatPage extends JPanel {
+        private final JPanel list = clear(new JPanel());
+        private final JLabel line = label(" ", normal.deriveFont(16f), GREY);
+        private final Flat apply = new Flat("Switch off"), undo = new Flat("Bring everything back");
+        private final Set<String> ticked = new TreeSet<>();
+        /** What is off now. */
+        private List<String> off = List.of();
+        /** The TV that this list is about. */
+        private volatile String tv;
+        private boolean ready;
+
+        DebloatPage() {
+            super(new BorderLayout(0, 18));
+            setBackground(BACK);
+            setBorder(BorderFactory.createEmptyBorder(24, 32, 20, 32));
+            Flat back = new Flat("Back");
+            back.addActionListener(e -> turnTo("main"));
+            apply.addActionListener(e -> {
+                Set<String> wish = Set.copyOf(ticked);
+                click(() -> debloat(wish));
+            });
+            undo.addActionListener(e -> click(() -> debloat(Set.of())));
+
+            list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
+            JPanel top = clear(new JPanel(new BorderLayout(0, 4)));
+            top.add(label("Debloat", thin.deriveFont(34f), TEXT), BorderLayout.NORTH);
+            top.add(label("Everything with a tick gets switched off on the TV. Nothing is deleted, so it can all come back.", normal.deriveFont(16f), GREY), BorderLayout.CENTER);
+            JPanel rows = clear(new JPanel(new BorderLayout()));
+            rows.add(list, BorderLayout.NORTH); // Not higher than it has to be
+            JScrollPane scroll = new JScrollPane(rows, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+            scroll.setBorder(null);
+            scroll.setOpaque(false);
+            scroll.getViewport().setOpaque(false);
+            scroll.getVerticalScrollBar().setUnitIncrement(24);
+            scroll.getVerticalScrollBar().setPreferredSize(new Dimension(10, 0));
+            scroll.getVerticalScrollBar().setUI(new BasicScrollBarUI() {
+                @Override
+                protected JButton createDecreaseButton(int side) {
+                    return createIncreaseButton(side);
+                }
+
+                @Override
+                protected JButton createIncreaseButton(int side) {
+                    JButton none = new JButton();
+                    none.setPreferredSize(new Dimension());
+                    return none;
+                }
+
+                @Override
+                protected void paintTrack(Graphics g, JComponent bar, Rectangle place) {
+                    g.setColor(BACK);
+                    g.fillRect(place.x, place.y, place.width, place.height);
+                }
+
+                @Override
+                protected void paintThumb(Graphics g, JComponent bar, Rectangle place) {
+                    Graphics2D canvas = smooth(g);
+                    canvas.setColor(LIGHT_BOX);
+                    canvas.fill(round(place.x + 2, place.y, place.width - 2, place.height, 8));
+                    canvas.dispose();
+                }
+            });
+            JPanel buttons = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
+            buttons.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, -10));
+            buttons.add(undo);
+            buttons.add(apply);
+            buttons.add(back);
+            JPanel bottom = clear(new JPanel(new BorderLayout(16, 0)));
+            bottom.add(line, BorderLayout.CENTER);
+            bottom.add(buttons, BorderLayout.EAST);
+            add(top, BorderLayout.NORTH);
+            add(scroll, BorderLayout.CENTER);
+            add(bottom, BorderLayout.SOUTH);
+        }
+
+        void open() {
+            list.removeAll();
+            off = List.of();
+            ticked.clear();
+            count();
+            turnTo("debloat");
+            click(() -> {
+                Look look = askMore();
+                tv = used;
+                SwingUtilities.invokeLater(() -> fill(look));
+            });
+        }
+
+        /** @param look the answers to MORE_QUESTIONS */
+        void fill(Look look) {
+            List<Extra> extras = look.extras();
+            off = look.removed();
+            ticked.clear();
+            ticked.addAll(off);
+            // Only the first time: later a missing tick is the wish of the user
+            if (off.isEmpty()) extras.stream().filter(Extra::advised).map(Extra::id).forEach(ticked::add);
+            list.removeAll();
+            section("Ads and tracking. Nobody misses these", extras.stream().filter(Extra::advised).toList());
+            section("Apps that came with the TV. Tick what you never use", extras.stream().filter(extra -> !extra.advised).toList());
+            String more = look.isRented() ? "This box belongs to a TV provider and is often only rented, so its apps are left alone."
+                    : !look.started() ? "" : extras.isEmpty() ? "There is nothing on this TV that we would switch off."
+                    : look.get("names").isEmpty() ? "With the newest Console Larp on this TV, more of its apps can be listed here." : "";
+            if (!more.isEmpty()) list.add(line(label(more, normal.deriveFont(15f), GREY)));
+            count();
+            line.setText(state());
+            list.revalidate();
+            repaint();
+        }
+
+        private void section(String title, List<Extra> extras) {
+            if (extras.isEmpty()) return;
+            list.add(line(label(title, normal.deriveFont(17f), TEXT)));
+            JPanel ticks = clear(new JPanel(new GridLayout(0, 2, 10, 8)));
+            ticks.setAlignmentX(LEFT_ALIGNMENT);
+            for (Extra extra : extras) ticks.add(new Tick(extra));
+            if (extras.size() == 1) ticks.add(clear(new JPanel())); // Or else it gets the whole width
+            list.add(ticks);
+            list.add(Box.createVerticalStrut(14));
+        }
+
+        private JLabel line(JLabel label) {
+            label.setBorder(BorderFactory.createEmptyBorder(4, 0, 10, 0));
+            label.setAlignmentX(LEFT_ALIGNMENT);
+            return label;
+        }
+
+        /** Says on the button what a click would do. */
+        private void count() {
+            long more = ticked.stream().filter(id -> !off.contains(id)).count(), less = off.stream().filter(id -> !ticked.contains(id)).count();
+            apply.setText(more > 0 && less > 0 ? "Save changes" : less > 0 ? "Bring back " + less : more > 0 ? "Switch off " + more : "Switch off");
+            apply.setEnabled(ready && more + less > 0);
+            undo.setEnabled(ready && !off.isEmpty());
+        }
+
+        private void show(boolean ready, String text, boolean urgent) {
+            this.ready = ready;
+            count();
+            line.setText(urgent || !ready || list.getComponentCount() == 0 ? text : state());
+        }
+
+        private String state() {
+            return off.isEmpty() ? "" : off.size() == 1 ? "1 thing is off." : off.size() + " things are off.";
+        }
+
+        /** One thing with its tick. */
+        private final class Tick extends Flat {
+            private final Extra extra;
+
+            Tick(Extra extra) {
+                super(extra.name);
+                this.extra = extra;
+                setPreferredSize(new Dimension(300, 60));
+                setToolTipText(extra.id.equals(APP) ? null : extra.id);
+                tell();
+                addActionListener(e -> {
+                    if (!ticked.remove(extra.id)) ticked.add(extra.id);
+                    tell();
+                    count();
+                });
+            }
+
+            private void tell() {
+                getAccessibleContext().setAccessibleDescription((ticked.contains(extra.id) ? "Ticked. " : "Not ticked. ") + extra.about);
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D canvas = smooth(g);
+                boolean tick = ticked.contains(extra.id);
+                canvas.setColor(isLit() ? LIGHT_BOX : BOX);
+                canvas.fill(round(0, 0, getWidth(), getHeight(), 14));
+                canvas.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                canvas.setColor(tick ? GREEN : GREY);
+                if (tick) canvas.fill(round(16, 19, 22, 22, 8));
+                else canvas.draw(round(17, 20, 20, 20, 8));
+                if (tick) {
+                    canvas.setColor(FRAME);
+                    canvas.draw(new Line2D.Double(21.5, 30.5, 25.5, 34.5));
+                    canvas.draw(new Line2D.Double(25.5, 34.5, 33, 26));
+                }
+                canvas.setFont(normal.deriveFont(16f));
+                canvas.setColor(TEXT);
+                canvas.drawString(getText(), 54, 26);
+                boolean isOff = off.contains(extra.id);
+                canvas.setFont(normal.deriveFont(13.5f));
+                if (isOff) {
+                    canvas.setColor(GREEN);
+                    canvas.drawString("Off", getWidth() - 16 - canvas.getFontMetrics().stringWidth("Off"), 26);
+                }
+                canvas.setColor(GREY);
+                canvas.clipRect(0, 0, getWidth() - 12, getHeight());
+                canvas.drawString(extra.about, 54, 47);
+                canvas.dispose();
+            }
+        }
     }
 
     /** The name of the user who is logged in on the TV, for the page above. */
@@ -3163,32 +3438,55 @@ public final class ConsoleLarp {
         for (int i = 0; i < 20 && ask().onScreen(); i++) pause(200);
     }
 
-    /** Works also when our menu is not used, but the app has to be on the TV for it. */
-    private void switchAds(boolean remove) {
-        Look tv = ask();
-        List<String> apps = remove ? tv.only(ADS, false) : tv.removedAds();
-        // Written down first: if the connection breaks now, it can still be undone
-        if (remove) shell("echo '" + String.join(" ", apps) + " " + String.join(" ", tv.removedAds()) + "' > " + ADS_FILE);
-        for (String app : apps) shell(remove ? "pm disable-user --user 0 " + app : "pm enable " + app);
-        if (!remove) {
-            if (tv.blocksAds()) block(false);
-        } else if (tv.hasGoogleHome()) {
-            String other = tv.get("blocker");
-            if (other.contains(".") && !other.equals(APP)) {
-                notice("The TV always uses a VPN, " + other + ". Only one of the two can run.");
-                return;
-            }
-            // An app from before this was possible does not know what to do, so then it is installed again
-            if (!(tv.installed() && block(true)) && !(put(BUILT) && block(true))) {
-                block(false);
-                notice("The TV does not allow this.");
-                return;
-            }
-            // Its ads are loaded already, so it has to start again
-            for (String home : tv.only(LAUNCHERS, false)) shell("am force-stop " + home);
+    /**
+     * Switches off what is ticked on the Debloat page, and brings back what we switched off and is not ticked any more.
+     * Works also when our menu is not used, but the app has to be on the TV against the ads of Google.
+     */
+    private void debloat(Set<String> wish) {
+        Look tv = askMore();
+        if (!tv.started()) return; // Without an answer the list on the TV would be lost
+        if (!used.equals(debloat.tv)) {
+            // The one from before is gone, and nobody ticked anything for this one
+            debloat.tv = used;
+            notice("This is another TV now. Look at its list first.");
+            SwingUtilities.invokeLater(() -> debloat.fill(tv));
+            return;
         }
-        tv = ask();
-        if (!(remove ? tv.only(ADS, false) : tv.removedAds()).isEmpty()) notice("The TV does not allow all of this.");
+        List<String> before = tv.removed();
+        List<Extra> stop = tv.extras().stream().filter(extra -> wish.contains(extra.id) && !before.contains(extra.id)).toList();
+        // Written down first: if the connection breaks now, it can still be undone
+        List<String> ours = Stream.concat(before.stream(), stop.stream().map(Extra::id)).filter(app -> !app.equals(APP)).toList();
+        shell("echo '" + String.join(" ", ours) + "' > " + OFF_FILE);
+        for (Extra extra : stop) if (!extra.id.equals(APP)) shell("pm disable-user --user 0 " + extra.id);
+        for (String app : before) if (!app.equals(APP) && !wish.contains(app)) shell("pm enable " + app);
+        if (before.contains(APP) && !wish.contains(APP)) block(false);
+        if (!before.contains(APP) && wish.contains(APP) && tv.hasGoogleHome()) blockAds(tv);
+
+        Look after = askMore();
+        List<String> off = after.removed();
+        // What is on again does not belong to us any more, the user may switch it off on the TV one day
+        if (after.started()) shell("echo '" + off.stream().filter(app -> !app.equals(APP)).collect(Collectors.joining(" ")) + "' > " + OFF_FILE);
+        String failed = stop.stream().filter(extra -> !extra.id.equals(APP) && !off.contains(extra.id)).map(Extra::name).collect(Collectors.joining(", "));
+        if (!failed.isEmpty()) notice("The TV does not allow this for: " + failed + ".");
+        else if (off.stream().anyMatch(app -> !wish.contains(app))) notice("The TV did not bring everything back. Try it once more.");
+        SwingUtilities.invokeLater(() -> debloat.fill(after));
+    }
+
+    /** Google's home screen gets no internet any more, see AdBlocker in the app. */
+    private void blockAds(Look tv) {
+        String other = tv.get("blocker");
+        if (other.contains(".")) {
+            notice("The TV always uses a VPN, " + other + ". Only one of the two can run.");
+            return;
+        }
+        // An app from before this was possible does not know what to do, so then it is installed again
+        if (!(tv.installed() && block(true)) && !(put(BUILT) && block(true))) {
+            block(false);
+            notice("The TV does not allow this against the ads of Google.");
+            return;
+        }
+        // Its ads are loaded already, so it has to start again
+        for (String home : tv.only(LAUNCHERS, false)) shell("am force-stop " + home);
     }
 
     /** Tells AdBlocker in the app to start or stop. Says whether it really did. */
@@ -3199,10 +3497,15 @@ public final class ConsoleLarp {
         shell(on ? allow + "allow; settings put" + always + " " + APP + "; " + tell
                 : "settings delete" + always + "; " + tell + "; " + allow + "default");
         for (int i = 0; i < 15; i++) {
-            if (shell("dumpsys activity services " + APP + "/.AdBlocker").contains("ServiceRecord{") == on) return true;
+            if (runs(shell("dumpsys activity services " + APP + "/.AdBlocker")) == on) return true;
             pause(300);
         }
         return false;
+    }
+
+    /** Android sometimes also writes down a service of another app that is just closing. */
+    static boolean runs(String services) {
+        return Pattern.compile("ServiceRecord\\{[^}]* " + Pattern.quote(APP) + "/\\.AdBlocker\\b").matcher(services).find();
     }
 
     private void install() {
@@ -3368,6 +3671,7 @@ public final class ConsoleLarp {
         message.setText(text);
         wallpaper.line.setText(text);
         profile.line.setText(text);
+        debloat.line.setText(text);
     }
 
     private void notice(String text) {
@@ -3419,7 +3723,7 @@ public final class ConsoleLarp {
         if (look.isCustom(look.homeApp())) return "Your own home screen is on. Click a style to bring Console Larp back.";
         if (look.hasOwnHome()) return "The Home button opens your own home screen on this TV. That stays as it is.";
         if (look.onScreen()) return "The Home button still opens the old home screen here. Click a style to change that.";
-        return "The normal Android TV is on" + (look.adsAreOff() ? ", without ads" : "") + ". Click a style to bring Console Larp back.";
+        return "The normal Android TV is on" + (look.removed().isEmpty() ? "" : ", debloated") + ". Click a style to bring Console Larp back.";
     }
 
     /** What was told the last time, for an AI that has no window: what is on the TV, or null and why it is not ready. */
@@ -3450,6 +3754,11 @@ public final class ConsoleLarp {
 
     private Look ask() {
         return new Look(shell(QUESTIONS));
+    }
+
+    /** Also with what the Debloat page wants to know. */
+    private Look askMore() {
+        return new Look(adb(30, "-s", used, "shell", MORE_QUESTIONS));
     }
 
     private String shell(String command) {

@@ -940,7 +940,18 @@ public final class ConsoleLarp {
     private final ProfilePage profile;
 
     ConsoleLarp() {
-        Flat help = new Flat("Help"), connect = new Flat("Connect"), behind = new Flat("Wallpaper"), who = new Flat("Profile"), ai = new Flat("AI");
+        Flat help = new Flat("Help"), connect = new Flat("Connect"), behind = new Flat("Wallpaper"), ai = new Flat("AI");
+        // With the picture of the user on it, so that everybody sees what it is
+        Flat who = new Flat("Profile") {
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                Graphics2D canvas = smooth(g);
+                profile.drawFace(canvas, profile.face, 12, (getHeight() - 26) / 2, 26);
+                canvas.dispose();
+            }
+        };
+        who.setBorder(BorderFactory.createEmptyBorder(11, 46, 11, 18));
         AiPage aiPage = new AiPage();
         ai.setToolTipText("Let Claude or ChatGPT draw wallpapers and change the app");
         ai.addActionListener(e -> aiPage.open());
@@ -948,7 +959,7 @@ public final class ConsoleLarp {
         profile = new ProfilePage();
         behind.setToolTipText("Your own picture or GIF behind the menu");
         behind.addActionListener(e -> wallpaper.open());
-        who.setToolTipText("Your name and picture in the menus");
+        who.setToolTipText("The name and the picture that the menus on the TV show for you");
         who.addActionListener(e -> profile.open());
         help.setToolTipText("How to connect a TV");
         help.addActionListener(e -> turnTo("help"));
@@ -2173,11 +2184,82 @@ public final class ConsoleLarp {
         return face;
     }
 
+    /**
+     * Where the menus show the user on their pictures (800 x 450): style, left, top, width, height. A style that is not here shows
+     * no picture of the user.
+     */
+    private static final int[][] PLACES = {{1, 34, 20, 46, 44}, {2, 720, 20, 40, 38}, {3, 694, 34, 52, 54}, {4, 90, 45, 254, 98}, {7, 340, 26, 88, 32},
+            {8, 643, 13, 32, 30}, {11, 38, 26, 108, 38}, {12, 764, 1, 32, 23}, {14, 15, 124, 96, 114}, {16, 56, 22, 82, 42}};
+
+    /** A menu with a ring around the place of the user, and who that is. */
+    private final class Where extends JPanel {
+        private Fitted photo;
+        private Version shown;
+
+        Where() {
+            clear(this);
+        }
+
+        private static int[] placeOf(Version version) {
+            return Stream.of(PLACES).filter(place -> place[0] == version.style).findFirst().orElse(null);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            // The menu that is on the TV now, or the first Xbox one when it has no place for a user
+            Version onTv = versions().filter(version -> version.key().equals(shownBefore)).findFirst().orElse(null);
+            Version version = onTv != null && placeOf(onTv) != null ? onTv : versions().filter(other -> other.style == 11).findFirst().orElseThrow();
+            if (version != shown) photo = new Fitted(picture("pictures/" + version.style + "-" + version.colour + ".jpg"));
+            shown = version;
+
+            Graphics2D canvas = smooth(g);
+            int wide = Math.min(getWidth(), (getHeight() - 48) * 16 / 9), high = wide * 9 / 16;
+            canvas.setPaint(new TexturePaint(photo.at((int) Math.ceil(wide * canvas.getTransform().getScaleX())), new Rectangle2D.Float(0, 0, wide, high)));
+            canvas.fill(round(0, 0, wide, high, 12));
+            int[] place = placeOf(version);
+            double scale = wide / 800.0;
+            RoundRectangle2D ring = round(place[1] * scale, place[2] * scale, place[3] * scale, place[4] * scale, 10);
+            Path2D rest = new Path2D.Double(Path2D.WIND_EVEN_ODD);
+            rest.append(round(0, 0, wide, high, 12), false);
+            rest.append(ring, false);
+            canvas.setColor(new Color(0, 0, 0, 140));
+            canvas.fill(rest);
+
+            String name = playerName(profile.name.getText());
+            if (name.isEmpty()) name = "Player 1";
+            canvas.setFont(normal.deriveFont(22f));
+            FontMetrics letters = canvas.getFontMetrics();
+            int boxWide = 98 + letters.stringWidth(name), boxHigh = 84;
+            double left = Math.max(14, Math.min(wide - 14 - boxWide, ring.getCenterX() - boxWide / 2.0)), top = Math.min(high - 14 - boxHigh, ring.getMaxY() + 34);
+            canvas.setColor(GREEN);
+            canvas.setStroke(new BasicStroke(2.5f));
+            canvas.draw(ring);
+            canvas.draw(new Line2D.Double(ring.getCenterX(), ring.getMaxY(), ring.getCenterX(), top));
+            canvas.setColor(BACK);
+            canvas.fill(round(left, top, boxWide, boxHigh, 18));
+            canvas.setColor(GREEN);
+            canvas.draw(round(left, top, boxWide, boxHigh, 18));
+            profile.drawFace(canvas, profile.face, (int) left + 12, (int) top + 12, 60);
+            canvas.setColor(TEXT);
+            canvas.drawString(name, (int) left + 84, (int) top + (boxHigh - letters.getHeight()) / 2 + letters.getAscent());
+
+            canvas.setFont(normal.deriveFont(15f));
+            canvas.drawString("Here it is in the " + titleOf(version) + (version == onTv ? ", which is on the TV now." : "."), 0, high + 22);
+            canvas.setColor(GREY);
+            if (onTv != null && version != onTv) canvas.drawString("The " + titleOf(onTv) + ", which is on the TV now, shows no picture of you.", 0, high + 42);
+            canvas.dispose();
+        }
+
+        private static String titleOf(Version version) {
+            return version.title + (version.note.isEmpty() ? "" : " (" + version.note + ")");
+        }
+    }
+
     /** The page for the name and the picture that the menus show, instead of "Player 1". */
     private final class ProfilePage extends JPanel {
         private final Field name = new Field("Your name", 18);
         private final JPanel found = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0)));
-        private final JLabel from = label("Your Google picture comes from Chrome on this computer. It is only read when you click.", normal.deriveFont(16f), GREY);
+        private final JLabel from = label("<html>The Google picture comes from Chrome on this computer. It is only read when you click.", normal.deriveFont(15f), GREY);
         private final JLabel line = label(" ", normal.deriveFont(16f), GREY);
         private final Flat send = new Flat("Show on the TV"), remove = new Flat("Remove");
         private BufferedImage face = ConsoleLarp.open(FACE);
@@ -2213,42 +2295,40 @@ public final class ConsoleLarp {
                 line.setText("Your last name cannot be read.");
             }
 
-            JPanel preview = clear(new JPanel() {
-                @Override
-                protected void paintComponent(Graphics g) {
-                    Graphics2D canvas = smooth(g);
-                    drawFace(canvas, face, 0, 0, 220);
-                    canvas.dispose();
-                }
-            });
-            preview.setPreferredSize(new Dimension(220, 220));
+            name.addCaretListener(e -> repaint()); // The name is on the picture of the menu too
             JPanel wishes = clear(new JPanel());
             wishes.setLayout(new BoxLayout(wishes, BoxLayout.Y_AXIS));
-            JPanel own = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));
-            own.add(name);
-            own.add(Box.createHorizontalStrut(10));
-            own.add(choose);
-            own.add(Box.createHorizontalStrut(10));
-            own.add(find);
+            wishes.setPreferredSize(new Dimension(372, 0));
+            JPanel pictures = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));
+            pictures.add(choose);
+            pictures.add(Box.createHorizontalStrut(10));
+            pictures.add(find);
             JPanel buttons = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));
             buttons.add(send);
             buttons.add(Box.createHorizontalStrut(10));
             buttons.add(remove);
             found.setBorder(BorderFactory.createEmptyBorder(0, -12, 0, 0));
-            for (JComponent part : new JComponent[]{own, from, found, buttons}) {
+            from.setVerticalAlignment(SwingConstants.TOP);
+            Object[][] parts = {{label("Your name", normal.deriveFont(15f), TEXT), 20, 6}, {name, 44, 14}, {label("Your picture", normal.deriveFont(15f), TEXT), 20, 6},
+                    {pictures, 44, 8}, {from, 40, 6}, {found, 72, 10}, {buttons, 44, 0}};
+            for (Object[] each : parts) {
+                JComponent part = (JComponent) each[0];
                 part.setAlignmentX(LEFT_ALIGNMENT);
-                part.setMaximumSize(new Dimension(Integer.MAX_VALUE, part == found ? 72 : 44));
+                part.setPreferredSize(new Dimension(372, (int) each[1]));
+                part.setMaximumSize(part.getPreferredSize());
                 wishes.add(part);
-                wishes.add(Box.createVerticalStrut(part == from ? 10 : 26));
+                wishes.add(Box.createVerticalStrut((int) each[2]));
             }
-            JPanel center = clear(new JPanel(new BorderLayout(40, 0)));
-            center.setBorder(BorderFactory.createEmptyBorder(26, 0, 0, 0));
-            center.add(preview, BorderLayout.WEST);
-            center.add(wishes, BorderLayout.CENTER);
+            JPanel center = clear(new JPanel(new BorderLayout(32, 0)));
+            center.add(new Where(), BorderLayout.CENTER);
+            center.add(wishes, BorderLayout.EAST);
             JPanel bottom = clear(new JPanel(new BorderLayout(16, 0)));
             bottom.add(line, BorderLayout.CENTER);
             bottom.add(back, BorderLayout.EAST);
-            add(label("Your profile", thin.deriveFont(34f), TEXT), BorderLayout.NORTH);
+            JPanel top = clear(new JPanel(new BorderLayout(0, 4)));
+            top.add(label("Your profile", thin.deriveFont(34f), TEXT), BorderLayout.NORTH);
+            top.add(label("A console shows who is playing. This is your name and picture in the menus on the TV.", normal.deriveFont(16f), GREY), BorderLayout.CENTER);
+            add(top, BorderLayout.NORTH);
             add(center, BorderLayout.CENTER);
             add(bottom, BorderLayout.SOUTH);
         }
@@ -2261,8 +2341,8 @@ public final class ConsoleLarp {
         /** The pictures that were found in Chrome. @param own the one of the account of the TV, or null when it is not there */
         private void offer(BufferedImage own, List<BufferedImage> all) {
             choose(own);
-            from.setText(all.isEmpty() ? "There is no Google picture in Chrome on this computer." : own != null ? "This is the picture of the account on the TV."
-                    : "The account of the TV is not in Chrome. Click the picture that you want.");
+            from.setText("<html>" + (all.isEmpty() ? "There is no Google picture in Chrome on this computer." : own != null ? "This is the picture of the account on the TV."
+                    : "The account of the TV is not in Chrome. Click the picture that you want."));
             found.removeAll();
             for (BufferedImage picture : all) {
                 Flat button = new Flat("") {

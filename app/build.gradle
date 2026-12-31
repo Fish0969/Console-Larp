@@ -14,7 +14,7 @@ android {
         // One more for every change that has to reach the TVs, then the program for the PC offers an update
         versionCode 8
         // Also the version of the packed program for the PC. It tells the same number to an AI, see serve in ConsoleLarp.java
-        versionName '1.0.1'
+        versionName '1.0.2'
     }
     buildTypes {
         // Android checks every call of an app that can be debugged and compiles nothing ahead, too slow for a TV. -Popen brings it back

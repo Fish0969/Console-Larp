@@ -7,7 +7,7 @@ Add-Type -AssemblyName PresentationFramework
 $owner = New-Object System.Windows.Window -Property @{
     WindowStyle = 'None'; AllowsTransparency = $true; Opacity = 0; ShowInTaskbar = $false; Topmost = $true
     Width = 1; Height = 1; WindowStartupLocation = 'CenterScreen'
-    Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri](Resolve-Path '../app/src/main/res/drawable-nodpi/line_remote.png').Path)
+    Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri](Resolve-Path -LiteralPath "$PSScriptRoot/../app/src/main/res/drawable-nodpi/line_remote.png").Path)
 }
 $owner.Show()
 [void]$owner.Activate()

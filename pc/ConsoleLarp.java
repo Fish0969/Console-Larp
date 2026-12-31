@@ -61,6 +61,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
@@ -117,6 +118,7 @@ import javax.swing.Timer;
 import javax.swing.filechooser.FileSystemView;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.plaf.basic.BasicSliderUI;
+import javax.tools.ToolProvider;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -177,6 +179,8 @@ public final class ConsoleLarp {
         // Java cannot download anything on Windows when the folder of the user has an accent in its name, so it gets another one
         String folder = System.getenv("PUBLIC");
         if (WINDOWS && folder != null) System.setProperty("jdk.net.unixdomain.tmpdir", folder);
+        // On a Mac it would take the buttons of the Mac, which cut off our texts
+        System.setProperty("swing.defaultlaf", "javax.swing.plaf.metal.MetalLookAndFeel");
     }
 
     /** The home screens of Google. They do not let another one take over, so they are switched off meanwhile. */
@@ -256,7 +260,7 @@ public final class ConsoleLarp {
             ConsoleLarp program = new ConsoleLarp();
             JFrame window = new JFrame("Console Larp");
             window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            window.setIconImage(picture("../app/src/main/res/drawable-nodpi/line_remote.png"));
+            window.setIconImage(tile("line_remote", GREEN.getRGB()));
             window.setContentPane(program.pages);
             window.pack();
             Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
@@ -3546,7 +3550,7 @@ public final class ConsoleLarp {
         if (open) shell("am start -n " + APP + "/.HomeActivity");
     }
 
-    /** Our app. shortcut: takes the one that was built here, a release needs it next to this program */
+    /** Our app, where Gradle puts it. The packed program has it in the same place, see pack.sh. */
     private static final File BUILT = new File(HERE, "../app/build/outputs/apk/debug/app-debug.apk");
     /** The version of that app when this program was started. */
     private final int newest = newest();
@@ -3585,9 +3589,18 @@ public final class ConsoleLarp {
             }
         }
         if (answer.contains("Success")) return true;
-        notice(answer.contains("VERIFICATION_FAILURE") ? "The TV did not allow this app. Try again, and allow it there with the remote control."
-                : "It could not be installed. " + lastLine(answer));
+        notice(whyNot(answer));
         return false;
+    }
+
+    /** What to do when Android did not take an app. */
+    static String whyNot(String answer) {
+        if (answer.contains("VERIFICATION_FAILURE")) return "The TV did not allow this app. Try again, and allow it there with the remote control.";
+        // Android only takes a newer one that is signed with the same key, and every computer that builds the app has its own
+        if (answer.contains("UPDATE_INCOMPATIBLE") && answer.contains(APP)) {
+            return "This TV has a Console Larp from another computer. Switch it off, delete it on the TV, then click Install.";
+        }
+        return "It could not be installed. " + lastLine(answer);
     }
 
     /** Whether Play Protect, the installer of Android or the one of a maker is on the screen. */
@@ -4462,6 +4475,10 @@ public final class ConsoleLarp {
 
     /** Copies a file away before an AI changes it. */
     private static String keepOld(File file) throws IOException {
+        Path here = HERE.getCanonicalFile().toPath();
+        if (file.toPath().startsWith(here.getParent()) && !Files.isWritable(here)) {
+            throw new IOException("Nothing was changed, because Console Larp is in a folder where nothing may be changed. The user has to move it, for example to Documents.");
+        }
         if (!file.exists()) return "";
         Path copy = APPS.toPath().resolveSibling("code").resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss-SSS"))).resolve(file.getName());
         Files.createDirectories(copy.getParent());
@@ -4547,6 +4564,12 @@ public final class ConsoleLarp {
         String kept = keepOld(file);
         Files.createDirectories(file.toPath().getParent());
         Files.writeString(file.toPath(), text);
+        // The packed program starts from these, see pack.sh
+        File classes = new File(HERE, "../classes");
+        if (isOurs && classes.isDirectory()) {
+            OutputStream nowhere = OutputStream.nullOutputStream();
+            ToolProvider.getSystemJavaCompiler().run(null, nowhere, nowhere, "-encoding", "UTF-8", "-d", classes.getPath(), file.getPath());
+        }
         return (isNew ? "The file is there." : "It is changed.") + kept + (isOurs
                 ? " photo_of_program shows how it looks. The user sees it after starting the program again." : name.startsWith("tests/") ? "" : " build_app brings it to the TV.");
     }
@@ -4598,10 +4621,13 @@ public final class ConsoleLarp {
         if (build != null && !home.equals(building)) throw new IOException("The build of " + building.getName() + " is not done yet. Call build_app for that one again first.");
         if (build == null) {
             // Without "platforms" it is only a part of the tools, for example just ADB
-            String sdk = sdks().stream().filter(folder -> new File(folder, "platforms").isDirectory()).findFirst().orElseThrow(
-                    () -> new IOException("Building the app needs Android Studio on this computer, from https://developer.android.com/studio."));
+            String sdk = firstWith("platforms", sdks());
             ProcessBuilder gradle = new ProcessBuilder(new File(home, WINDOWS ? "gradlew.bat" : "gradlew").getPath(), "assembleDebug", "--no-daemon", "--console=plain", "-q");
-            gradle.environment().put("JAVA_HOME", System.getProperty("java.home"));
+            // The small Java of the packed program cannot build apps, but Android Studio brings a whole one
+            gradle.environment().put("JAVA_HOME", firstWith(WINDOWS ? "bin/jlink.exe" : "bin/jlink", Arrays.asList(System.getProperty("java.home"),
+                    System.getenv("ProgramFiles") + "/Android/Android Studio/jbr", "/Applications/Android Studio.app/Contents/jbr/Contents/Home",
+                    System.getProperty("user.home") + "/android-studio/jbr", "/opt/android-studio/jbr", "/usr/local/android-studio/jbr", "/snap/android-studio/current/jbr",
+                    System.getenv("JAVA_HOME"))));
             gradle.environment().put("ANDROID_HOME", sdk);
             // The same trouble with an accent in the name of the user as at the top of this file
             if (WINDOWS) gradle.environment().put("JAVA_TOOL_OPTIONS", "-Djdk.net.unixdomain.tmpdir=" + System.getenv("PUBLIC"));
@@ -4646,6 +4672,11 @@ public final class ConsoleLarp {
         showOwn(Own.of(apk.id, true, false), before);
         photograph(Own.of(apk.id, true, false));
         return apk.name + " is built, it runs on the TV, and the Home button opens it now. show_menu brings back another one.";
+    }
+
+    private static String firstWith(String part, List<String> folders) throws IOException {
+        return folders.stream().filter(folder -> folder != null && new File(folder, part).exists()).findFirst().orElseThrow(
+                () -> new IOException("Building the app needs Android Studio on this computer, from https://developer.android.com/studio."));
     }
 
     /** How Claude and ChatGPT start this program. */
@@ -4943,7 +4974,7 @@ public final class ConsoleLarp {
     private static String findAdb() {
         String file = WINDOWS ? "adb.exe" : "adb";
         List<String> folders = new ArrayList<>();
-        // shortcut: needs an ADB that is already on the computer, a release has to bring it in this folder
+        // The packed program brings its own, see pack.sh
         folders.add(new File(HERE, "platform-tools").getPath());
         for (String sdk : sdks()) folders.add(sdk + "/platform-tools");
         folders.addAll(List.of(System.getenv().getOrDefault("PATH", "").split(File.pathSeparator)));

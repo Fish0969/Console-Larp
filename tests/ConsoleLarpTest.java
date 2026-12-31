@@ -60,6 +60,8 @@ public final class ConsoleLarpTest {
         check(ConsoleLarp.asks("ActivityRecord{1 u0 com.android.vending/com.google.android.finsky.protectdialogs.activity.PlayProtectDialogsActivity} t1}")
                 && ConsoleLarp.asks("ActivityRecord{1 u0 com.android.packageinstaller/.PackageInstallerActivity t1}")
                 && !ConsoleLarp.asks("ActivityRecord{1 u0 " + OURS + "/.HomeActivity t1}"), "the TV asks if it may install an app");
+        String refused = "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package %s signatures do not match newer version; ignoring!]";
+        check(ConsoleLarp.whyNot(refused.formatted(OURS)).contains("another computer") && ConsoleLarp.whyNot(refused.formatted("my.launcher")).contains("UPDATE_INCOMPATIBLE"), "an app with another key");
         check(!google.isOn() && google.only(List.of(GOOGLE), false).size() == 1, "the normal Android TV");
         check(!look(GOOGLE + "/.home.HomeActivity", "", OURS + "/.HomeActivity", "").isOn(), "only open is not on");
 

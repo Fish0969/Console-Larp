@@ -1,0 +1,91 @@
+# Packs the program for Windows, Mac and Linux on the computers of GitHub, and starts every package there.
+#
+# After a push the packages are only a test, they are at the bottom of the page of the run.
+# For a release: make a draft of it with console-larp-tv.apk in it, then "Run workflow" with its tag. That app is packed,
+# because Android only takes an update that is signed with the same key, and the key never leaves the computer of the maker.
+name: Packages
+
+on:
+  push:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Tag of the draft release that gets the packages, for example v1.0.0
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  APK: app/build/outputs/apk/debug/app-debug.apk
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # Only somebody who may write sees a draft
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - run: bash tests/run.sh
+      - run: ./gradlew assembleDebug --console=plain -q
+      - if: inputs.release
+        run: gh release download "$RELEASE" --pattern console-larp-tv.apk --output "$APK" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+      - uses: actions/upload-artifact@v7
+        with: { name: app, path: '${{ env.APK }}', if-no-files-found: error }
+
+  pack:
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first Mac has an Apple chip, the second one an Intel processor
+        system: [windows-latest, macos-latest, macos-15-intel, ubuntu-latest]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/download-artifact@v8
+        with: { name: app, path: app/build/outputs/apk/debug }
+      - run: bash pc/pack.sh
+      - if: runner.os != 'Linux'
+        run: bash tests/package-test.sh
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb imagemagick > /dev/null
+          xvfb-run -a -s '-screen 0 1400x900x24' bash tests/package-test.sh
+      - if: runner.os == 'Linux'
+        timeout-minutes: 12
+        run: bash tests/tv-test.sh
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: 'shots-${{ matrix.system }}', path: shots }
+      - uses: actions/upload-artifact@v7
+        with: { name: 'package-${{ matrix.system }}', path: dist, if-no-files-found: error }
+
+  release:
+    if: inputs.release
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { pattern: 'package-*', path: dist, merge-multiple: true }
+      - run: gh release upload "$RELEASE" dist/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE: ${{ inputs.release }}

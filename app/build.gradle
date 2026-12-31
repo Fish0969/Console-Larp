@@ -13,7 +13,8 @@ android {
         targetSdk 35
         // One more for every change that has to reach the TVs, then the program for the PC offers an update
         versionCode 7
-        versionName '0.1.0'
+        // Also the version of the packed program for the PC
+        versionName '1.0.0'
     }
     buildTypes {
         // Android checks every call of an app that can be debugged and compiles nothing ahead, too slow for a TV. -Popen brings it back

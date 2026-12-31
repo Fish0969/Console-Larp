@@ -289,7 +289,10 @@ final class CubeMenu extends Menu {
     @Override
     void drawMenu(Canvas canvas, float width, long now) {
         fill(Color.BLACK);
-        canvas.drawRect(0, 0, width, 1080, paint);
+        boolean room = depth >= 0.5f && line != system;
+        // The room covers it between the two bars
+        canvas.drawRect(0, 0, width, room ? TOP + 2 : 1080, paint);
+        if (room) canvas.drawRect(0, BOTTOM - 2, width, 1080, paint);
         if (depth < 0.5f) {
             if (started == 1) drawRing(canvas, width / 2 + RING_X, now / 1000.0, 1);
             if (!lines.isEmpty()) drawWords(canvas, width / 2 + LIST_X);

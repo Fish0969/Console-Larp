@@ -487,8 +487,26 @@ final class PageMenu extends ScoreMenu {
 
     /** How much of a tile is covered by its words, from 0 to 1. */
     private static float turned(long now, int index) {
-        float time = (now / 1000f + TURN - index * TURN_LATER % TURN) % TURN;
+        float time = turnTime(now, index);
         return ease((time - WORDS_COME) / TURN_MOVE) - ease((time - WORDS_GO) / TURN_MOVE);
+    }
+
+    /** From 0 to TURN, and then from the beginning again. The time since the TV was started is too long for a float. */
+    private static float turnTime(long now, int index) {
+        return (now % (long) (1000 * TURN) / 1000f + TURN - index * TURN_LATER % TURN) % TURN;
+    }
+
+    /** Until the next tile turns. */
+    @Override
+    long rest(long now) {
+        if (turning) return GLOW;
+        // A bit later, when a turn has surely begun
+        float rest = super.rest(now) / 1000f, come = WORDS_COME + 0.01f, go = WORDS_GO + 0.01f;
+        for (int i = 0; !pages.isEmpty() && i < pages.get(line).tiles.size(); i++) {
+            float time = turnTime(now, i);
+            rest = Math.min(rest, (time < come ? come : time < go ? go : TURN) - time);
+        }
+        return Math.max(GLOW, (long) (1000 * rest) + 1);
     }
 
     private void drawFront(Canvas canvas, Tile tile, float left, float top, float right, float bottom) {

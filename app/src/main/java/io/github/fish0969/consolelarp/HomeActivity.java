@@ -63,6 +63,8 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
         screen.addView(wave);
         screen.addView(backdrop);
         setContentView(screen);
+        // Every style covers the whole screen, so the grey of Android under it would be painted for nothing, in every picture
+        getWindow().setBackgroundDrawable(null);
         // Only a new start may bring a style. When Android restores us, the same old intent comes again
         if (state != null || !takeStyle(getIntent())) setStyle(getPreferences(MODE_PRIVATE).getInt("style", 0), -1);
         put(make(style, colour));

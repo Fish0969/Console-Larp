@@ -232,13 +232,15 @@ final class BladeMenu extends ScoreMenu {
 
     @Override
     void drawMenu(Canvas canvas, float width, long now) {
-        fill(Color.WHITE);
-        drawInto(canvas, metal, 0, 0, width, 1080);
-        if (pages.isEmpty()) return;
+        if (pages.isEmpty()) {
+            drawMetal(canvas, 0, width);
+            return;
+        }
         if (width != madeFor) layOut(width);
         // At the start the blades come in from both sides
         float spread = Math.max(ease(opened), 1 - ease(started * 1.4f - 0.35f));
         if (spread > 0) {
+            drawMetal(canvas, 0, width);
             drawSpread(canvas, width, spread);
             return;
         }
@@ -247,6 +249,9 @@ final class BladeMenu extends ScoreMenu {
         int moving = (int) Math.ceil(linePosition);
         float there = 1 - (moving - linePosition);
         boolean still = there == 1;
+        // In the middle the pages cover the metal
+        drawMetal(canvas, 0, leftOf(still ? moving : moving - 1) + WIDE / 2 + 2);
+        drawMetal(canvas, rightOf(moving + 1) + CURVE + 10, width);
         for (int i = 0; i < moving - (still ? 0 : 1); i++) drawLeft(canvas, i);
         if (!still) {
             drawPage(canvas, moving - 1, leftOf(moving - 1));
@@ -264,6 +269,15 @@ final class BladeMenu extends ScoreMenu {
         for (int i = pages.size() - 1; i > moving; i--) drawRight(canvas, i);
         if (still) drawLeft(canvas, moving);
         else drawMoving(canvas, moving, x, there);
+    }
+
+    /** What is behind everything, only between two places. */
+    private void drawMetal(Canvas canvas, float from, float to) {
+        canvas.save();
+        canvas.clipRect(from, 0, to, 1080);
+        fill(Color.WHITE);
+        drawInto(canvas, metal, 0, 0, width(), 1080);
+        canvas.restore();
     }
 
     /** The blades move away to both sides, and the open page gets as wide as the screen. */

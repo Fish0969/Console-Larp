@@ -265,12 +265,14 @@ final class GridMenu extends Menu {
 
     @Override
     void drawMenu(Canvas canvas, float width, long now) {
-        fill(Color.WHITE);
-        drawInto(canvas, paper, 0, 0, width, 1080);
         float soft = ScoreMenu.ease(seen);
         boolean list = page == SETTINGS || page == NEWS, wasList = before == SETTINGS || before == NEWS;
-        // A list comes from below, over the televisions
-        if (!list || seen < 1) drawHome(canvas, width, now);
+        // A list comes from below, over the televisions. When a page is there it covers all of them
+        if (page == HOME || seen < 1 || lines.isEmpty()) {
+            fill(Color.WHITE);
+            drawInto(canvas, paper, 0, 0, width, 1080);
+            drawHome(canvas, width, now);
+        }
         if (lines.isEmpty()) return;
         if (list) drawList(canvas, width, now, page, soft);
         else if (page == HOME && wasList && seen < 1) drawList(canvas, width, now, before, 1 - soft);

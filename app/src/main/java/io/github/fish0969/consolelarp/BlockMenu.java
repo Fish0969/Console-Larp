@@ -416,7 +416,8 @@ final class BlockMenu extends ScoreMenu {
 
     @Override
     void drawMenu(Canvas canvas, float width, long now) {
-        if (alone) drawBack(canvas, width);
+        // The page covers it
+        if (alone && (over < 1 || lines.isEmpty())) drawBack(canvas, width);
         if (lines.isEmpty()) return;
         if (over < 1) {
             // The names of the blocks from above to below, and what is in the open one

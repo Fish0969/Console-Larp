@@ -222,7 +222,7 @@ abstract class ScoreMenu extends Menu {
         spotTurn = Math.min(1, spotTurn + seconds / NEWS_MOVE);
         // Not while they are chosen, because OK has to open what is seen
         boolean still = inside || lines.isEmpty() || spotPlace < 0 || news.size() < 2 || line == 0 && place[0] == spotPlace;
-        spotAge = still ? 0 : spotAge + seconds;
+        spotAge = still ? 0 : spotAge + passed;
         if (spotAge > NEWS_TIME) {
             spotAge = spotTurn = 0;
             spotBefore = spot;
@@ -230,6 +230,12 @@ abstract class ScoreMenu extends Menu {
             menu.get(0).set(spotPlace, news.get(spot));
         }
         return super.animate(seconds) | opened != (inside ? 1 : 0) | spotTurn != 1;
+    }
+
+    /** Nothing glows in these styles, but the news change. */
+    @Override
+    long rest(long now) {
+        return Math.max(GLOW, Math.min(STILL, (long) (1000 * (NEWS_TIME - spotAge)) + 1));
     }
 
     // ---- Drawing ----

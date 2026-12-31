@@ -516,8 +516,10 @@ final class PosterMenu extends ScoreMenu {
 
     @Override
     void drawMenu(Canvas canvas, float width, long now) {
+        // Only where it is seen: a page covers all of it, and the art of an app the upper part
+        boolean covered = turned == 1 && !lines.isEmpty();
         fill(BASE);
-        canvas.drawRect(0, 0, width, 1080, paint);
+        if (!covered || page == HOME) canvas.drawRect(0, covered && art != null && artSeen == 1 ? FLOOR_Y - scroll - 3 : 0, width, 1080, paint);
         if (lines.isEmpty()) return;
         int layer = turned < 1 ? canvas.saveLayerAlpha(0, 0, width, 1080, (int) (255 * ease(turned))) : -1;
         if (page == HOME) drawHome(canvas, width);

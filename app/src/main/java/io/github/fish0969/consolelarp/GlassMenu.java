@@ -261,13 +261,20 @@ final class GlassMenu extends Menu {
         return moving;
     }
 
+    /** Only the cube sways, and it is not seen behind the calendar, the library and the options. */
+    @Override
+    long rest(long now) {
+        return way == 1 && turned != 0 ? STILL : super.rest(now);
+    }
+
     // ---- Drawing ----
 
     @Override
     void drawMenu(Canvas canvas, float width, long now) {
         fill(Color.BLACK);
         canvas.drawRect(0, 0, width, 1080, paint);
-        float seconds = now % 1000000 / 1000f;
+        // After this time all three ways to sway are at their beginning, or it would jump
+        float seconds = now % 41888 / 1000f;
         if (way < 0.6f || turned == 0) drawCube(canvas, width, seconds);
         if (way > 0.5f && !lines.isEmpty()) drawPage(canvas, width);
         // The cube goes into the dark while it turns, and the page comes out of it

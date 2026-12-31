@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
+import android.graphics.PixelFormat;
 import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -133,6 +134,8 @@ final class Backdrop extends ViewGroup {
         high = found.getIntrinsicHeight();
         seen = loaded;
         picture.setImageDrawable(found);
+        // Behind pictures with holes, there is nothing else under them
+        setBackgroundColor(found.getOpacity() == PixelFormat.OPAQUE ? 0 : 0xFF303030);
         if (Build.VERSION.SDK_INT >= 28 && found instanceof AnimatedImageDrawable) {
             ((AnimatedImageDrawable) found).setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
             ((AnimatedImageDrawable) found).start();

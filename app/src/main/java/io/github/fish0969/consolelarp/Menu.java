@@ -56,6 +56,10 @@ abstract class Menu extends View {
 
     private boolean running;
     private long lastFrame, minute;
+    /** How many seconds ago the last picture was drawn, and whether the menu has stood still since then. */
+    float passed;
+    private boolean rested;
+    private final Runnable again = this::invalidate;
     private String clock = "";
     /** The line that the screen reader named last. */
     int said;
@@ -63,6 +67,8 @@ abstract class Menu extends View {
     /** How many milliseconds OK has to be held for the options of an app, and whether it is held now. */
     private static final int HOLD = 400;
     private boolean held;
+    /** After how many milliseconds a style that glows is drawn again, and one that stands still. */
+    static final int GLOW = 33, STILL = 1000;
     final Options options = new Options(this);
 
     /** How long the short start of a style takes, and leaving for an app and coming back, in seconds. */
@@ -118,6 +124,7 @@ abstract class Menu extends View {
         this.facts = facts;
         options.close();
         setColumns(columns, stayOn);
+        invalidate();
     }
 
     /** @param stayOn the id of what is chosen at the start, or null */
@@ -318,15 +325,18 @@ abstract class Menu extends View {
     private void step(int x, int y) {
         held = false;
         if (!options.go(x, y)) go(x, y);
+        invalidate();
     }
 
     private void pressOk() {
         if (!options.press()) press();
+        invalidate();
     }
 
     /** Back closes the options first. False when there is nothing to go back to. */
     final boolean goBack() {
         held = false;
+        invalidate();
         return options.back() || back();
     }
 
@@ -490,7 +500,9 @@ abstract class Menu extends View {
     @Override
     protected final void onDraw(Canvas canvas) {
         long now = SystemClock.uptimeMillis();
-        float seconds = Math.min(0.1f, (now - lastFrame) / 1000f);
+        passed = (now - lastFrame) / 1000f;
+        // After a rest the movement has only just begun
+        float seconds = Math.min(rested ? 0.017f : 0.1f, passed);
         lastFrame = now;
         boolean moving = animate(seconds) | comeAndGo(seconds) | options.animate(seconds);
 
@@ -505,10 +517,21 @@ abstract class Menu extends View {
         if (started < 1) drawStart(canvas, width, 1 - started);
         if (gone > 0) drawGone(canvas, width, gone);
 
+        removeCallbacks(again);
         if (!running) return;
         // What only glows does not need every frame, which saves work for weak TVs
+        long rest = moving ? 0 : notes.isEmpty() ? rest(now) : GLOW;
+        rested = rest > GLOW;
         if (moving) postInvalidateOnAnimation();
-        else postInvalidateDelayed(33);
+        else postDelayed(again, rest);
+    }
+
+    /**
+     * For how many milliseconds the picture stays as it is when nothing moves. In a style that glows it never does.
+     * The others are drawn once a second, that is enough for their clock.
+     */
+    long rest(long now) {
+        return GLOW;
     }
 
     /** How wide the screen is when it is 1080 high. */

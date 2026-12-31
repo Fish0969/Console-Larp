@@ -363,7 +363,8 @@ final class FlatMenu extends ScoreMenu {
     @Override
     void drawMenu(Canvas canvas, float width, long now) {
         fill(Color.BLACK);
-        canvas.drawRect(0, 0, width, 1080, paint);
+        // An inner page covers it
+        if (over < 1 || lines.isEmpty()) canvas.drawRect(0, 0, width, 1080, paint);
         if (lines.isEmpty()) return;
         if (over < 1) {
             drawTop(canvas, width);

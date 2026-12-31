@@ -281,6 +281,12 @@ final class ChannelMenu extends ScoreMenu {
         return moving || turnPosition != turn || change != 1 || scroll != first;
     }
 
+    /** The bubbles never stop. */
+    @Override
+    long rest(long now) {
+        return GLOW;
+    }
+
     @Override
     void drawMenu(Canvas canvas, float width, long now) {
         fill(Color.WHITE);
@@ -314,7 +320,8 @@ final class ChannelMenu extends ScoreMenu {
     /** Pale rings that rise slowly in the green light. */
     private void drawBubbles(Canvas canvas, float width, long now) {
         for (int i = 0; i < BUBBLES; i++) {
-            float way = (now / 1000f / (34 + 7 * i) + 0.618f * i) % 1;
+            int time = 34 + 7 * i; // in seconds
+            float way = (now % (1000 * time) / 1000f / time + 0.618f * i) % 1;
             float size = 12 + 9 * (i * 5 % 7), x = width * (0.3f + 0.7f * (0.37f * i % 1)) + 40 * (float) Math.sin(now / 4000.0 + i);
             float seen = 4 * way * (1 - way);
             stroke(fade(0xFFE8FFD0, 0.16f * seen), 3);

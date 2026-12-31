@@ -783,6 +783,7 @@ public final class ConsoleLarp {
     /** What a TV can show, and what a website calls it. */
     private static final Map<String, String> KINDS = Map.of("image/jpeg", "jpg", "image/png", "png", "image/gif", "gif");
     private static final long MOST_BYTES = 100L << 20;
+    private static final String NOT_OPENED = "This picture cannot be opened, it is broken or too big.";
     /** The processor of a TV has to unpack every picture of a GIF. With these a weak one still has enough time for the menu. */
     private static final int GIF_DOTS = 960 * 540, GIF_DELAY = 7;
     private static final String GIF = "javax_imageio_gif_image_1.0", GIF_FILE = "javax_imageio_gif_stream_1.0";
@@ -807,7 +808,8 @@ public final class ConsoleLarp {
     static File small(File gif) throws IOException {
         ImageReader reader = ImageIO.getImageReadersByFormatName("gif").next();
         ImageWriter writer = ImageIO.getImageWritersByFormatName("gif").next();
-        File file = new File(System.getProperty("java.io.tmpdir"), "console-larp-small.gif");
+        // The one from before may still be in use, so it stays until the new one is whole
+        File file = new File(System.getProperty("java.io.tmpdir"), "console-larp-small.gif"), unfinished = new File(file + ".part");
         try (ImageInputStream from = ImageIO.createImageInputStream(gif)) {
             reader.setInput(from);
             IIOMetadataNode screen = (IIOMetadataNode) reader.getStreamMetadata().getAsTree(GIF_FILE);
@@ -822,8 +824,8 @@ public final class ConsoleLarp {
             BufferedImage all = new BufferedImage(wide, high, BufferedImage.TYPE_INT_ARGB);
             Graphics2D canvas = all.createGraphics();
             canvas.setBackground(new Color(0, true));
-            Files.deleteIfExists(file.toPath());
-            try (ImageOutputStream to = ImageIO.createImageOutputStream(file)) {
+            Files.deleteIfExists(unfinished.toPath());
+            try (ImageOutputStream to = ImageIO.createImageOutputStream(unfinished)) {
                 writer.setOutput(to);
                 writer.prepareWriteSequence(null);
                 for (int i = 0, waited = 0; i < count; i++) {
@@ -847,9 +849,10 @@ public final class ConsoleLarp {
                 }
                 writer.endWriteSequence();
             }
+            Files.move(unfinished.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
             return file;
-        } catch (RuntimeException | IIOException e) { // The reader of Java is not careful with these
-            throw new IOException("This GIF is broken, it cannot be opened.");
+        } catch (RuntimeException | IIOException | OutOfMemoryError e) { // The reader of Java is not careful with these
+            throw new IOException("This GIF is broken or too big, it cannot be opened.");
         } finally {
             reader.dispose();
             writer.dispose();
@@ -926,7 +929,8 @@ public final class ConsoleLarp {
     static File download(String link) throws IOException {
         try {
             HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(15)).build();
-            HttpResponse<InputStream> answer = client.send(HttpRequest.newBuilder(URI.create(link)).build(), HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> answer = client.send(HttpRequest.newBuilder(URI.create(link)).timeout(Duration.ofSeconds(30)).build(),
+                    HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream from = answer.body()) {
                 if (answer.statusCode() != 200) throw new IOException("This link does not work, the website answers " + answer.statusCode() + ".");
                 String kind = answer.headers().firstValue("content-type").orElse("").replaceAll(";.*", "").strip().toLowerCase(Locale.ROOT);
@@ -934,15 +938,25 @@ public final class ConsoleLarp {
                 if (ending.isEmpty()) {
                     throw new IOException("This link is not a picture. It has to be the address of the picture itself, often it ends with .jpg, .png or .gif.");
                 }
-                File file = new File(System.getProperty("java.io.tmpdir"), "console-larp-wallpaper." + ending);
-                try (OutputStream to = new FileOutputStream(file)) {
-                    byte[] part = new byte[1 << 16];
-                    long all = 0;
-                    for (int count; (count = from.read(part)) > 0; all += count) {
-                        if (all > MOST_BYTES) throw new IOException("This picture is too big, 100 MB is the most.");
-                        to.write(part, 0, count);
+                // The 30 seconds are only for the beginning of the answer. A website that stops later would keep us here for ever
+                CompletableFuture.delayedExecutor(5, TimeUnit.MINUTES).execute(() -> {
+                    try {
+                        from.close();
+                    } catch (IOException e) {
+                        // It was closed long ago
                     }
+                });
+                // The one from before may still be in use, so it stays until the new one is whole
+                File file = new File(System.getProperty("java.io.tmpdir"), "console-larp-wallpaper." + ending), part = new File(file + ".part");
+                long all = 0;
+                try (OutputStream to = new FileOutputStream(part)) {
+                    byte[] some = new byte[1 << 16];
+                    for (int count; all <= MOST_BYTES && (count = from.read(some)) > 0; all += count) to.write(some, 0, count);
+                } catch (IOException e) {
+                    throw new IOException("The download broke off. Try it again.");
                 }
+                if (all > MOST_BYTES) throw new IOException("This picture is too big, 100 MB is the most.");
+                Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 return file;
             }
         } catch (IllegalArgumentException e) {
@@ -1658,11 +1672,11 @@ public final class ConsoleLarp {
         }
     }
 
-    private static BufferedImage open(File picture) {
+    static BufferedImage open(File picture) {
         try {
             return ImageIO.read(picture);
-        } catch (IOException e) {
-            return null; // Deleted by hand, or half written
+        } catch (IOException | OutOfMemoryError e) {
+            return null; // Deleted by hand, half written, or a photo with 200 megapixels
         }
     }
 
@@ -2119,8 +2133,8 @@ public final class ConsoleLarp {
             work("Getting it. A big GIF can take a minute...", () -> {
                 try {
                     File found = find(wish.strip());
-                    BufferedImage frame = ImageIO.read(found);
-                    if (frame == null) throw new IOException("This picture cannot be opened.");
+                    BufferedImage frame = ConsoleLarp.open(found);
+                    if (frame == null) throw new IOException(NOT_OPENED);
                     SwingUtilities.invokeLater(() -> use(found, frame));
                 } catch (IOException e) {
                     SwingUtilities.invokeLater(() -> stop(e.getMessage()));
@@ -2374,8 +2388,15 @@ public final class ConsoleLarp {
             setBackground(BACK);
             setBorder(BorderFactory.createEmptyBorder(24, 32, 20, 32));
             Flat choose = new Flat("Choose a picture"), find = new Flat("Use my Google picture"), back = new Flat("Back");
-            choose.addActionListener(e -> CompletableFuture.supplyAsync(() -> ConsoleLarp.open(new File(askForFile("Choose a picture", "Pictures", "jpg", "jpeg", "png"))))
-                    .thenAccept(picture -> SwingUtilities.invokeLater(() -> choose(picture))));
+            choose.addActionListener(e -> CompletableFuture.supplyAsync(() -> askForFile("Choose a picture", "Pictures", "jpg", "jpeg", "png")).thenAccept(path -> {
+                BufferedImage picture = ConsoleLarp.open(new File(path));
+                SwingUtilities.invokeLater(() -> {
+                    choose(picture);
+                    if (picture != null || path.isEmpty()) return;
+                    notice(NOT_OPENED);
+                    line.setText(NOT_OPENED); // The notice is only seen after the next look at the TV
+                });
+            }));
             find.addActionListener(e -> click(() -> {
                 Player player = googlePlayer(CHROME, shell("dumpsys account"));
                 List<BufferedImage> all = googleFaces(CHROME);
@@ -3683,7 +3704,14 @@ public final class ConsoleLarp {
             String last = settings.get("address", "");
             if (last.contains(":")) adb(5, "connect", last);
         });
-        worker.scheduleWithFixedDelay(this::look, 0, 2, TimeUnit.SECONDS);
+        worker.scheduleWithFixedDelay(() -> {
+            try {
+                look();
+            } catch (RuntimeException e) {
+                // One strange answer of a TV, and Java would never look again
+                e.printStackTrace();
+            }
+        }, 0, 2, TimeUnit.SECONDS);
     }
 
     /** Until the click is done, the window keeps showing what was clicked. */

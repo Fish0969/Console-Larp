@@ -119,6 +119,7 @@ public final class ConsoleLarpTest {
         check(ConsoleLarp.ending("C:\\a.b\\Moving.GIF").equals("gif") && ConsoleLarp.ending("photo.jpeg").equals("jpg")
                 && ConsoleLarp.ending("film.mp4").isEmpty() && ConsoleLarp.ending("gif.exe").isEmpty(), "which files a TV can show");
         testGif();
+        testHuge();
         testProfile();
         System.out.println("Computer: OK");
     }
@@ -247,12 +248,21 @@ public final class ConsoleLarpTest {
             call.getResponseHeaders().set("Content-Type", path.equals("/watch") ? "text/html; charset=utf-8" : path.equals("/photo") ? "image/jpeg"
                     : path.equals("/film.mp4") ? "video/mp4" : "application/octet-stream");
             byte[] picture = "a photo".getBytes();
-            call.sendResponseHeaders(path.equals("/gone.png") ? 404 : 200, picture.length);
-            call.getResponseBody().write(picture);
+            call.sendResponseHeaders(path.equals("/gone.png") ? 404 : 200, path.equals("/half.jpg") ? 1000 : picture.length);
+            call.getResponseBody().write(picture, 0, path.equals("/half.jpg") ? 3 : picture.length);
             call.close();
         });
         website.start();
         String address = "http://127.0.0.1:" + website.getAddress().getPort();
+        try {
+            testDownload(address);
+        } finally {
+            website.stop(0); // Or else the test never ends when something is wrong
+        }
+        check(problem(() -> ConsoleLarp.download(address + "/photo")).contains("does not answer"), "a website that is off");
+    }
+
+    private static void testDownload(String address) throws IOException {
         File picture = ConsoleLarp.download(address + "/photo");
         check(picture.getName().endsWith(".jpg") && picture.length() == 7, "a picture without an ending");
         check(ConsoleLarp.download(address + "/one.gif").getName().endsWith(".gif"), "the ending says what it is");
@@ -260,8 +270,8 @@ public final class ConsoleLarpTest {
         check(problem(() -> ConsoleLarp.download(address + "/film.mp4")).contains("not a picture"), "a film is not a picture");
         check(problem(() -> ConsoleLarp.download(address + "/gone.png")).contains("404"), "a picture that is gone");
         check(problem(() -> ConsoleLarp.download("https://a b")).contains("not written"), "no real link");
-        website.stop(0);
-        check(problem(() -> ConsoleLarp.download(address + "/photo")).contains("does not answer"), "a website that is off");
+        check(problem(() -> ConsoleLarp.download(address + "/half.jpg")).contains("broke off"), "a website that stops in the middle");
+        check(picture.length() == 7, "the picture from before is still whole then");
     }
 
     /** A blue square that jumps over a red wall. Only the square is in the pictures after the first one. */
@@ -319,11 +329,42 @@ public final class ConsoleLarpTest {
         check(problem(() -> ConsoleLarp.small(easy)).contains("broken"), "a GIF that is none");
         Files.write(easy.toPath(), new byte[0]);
         check(problem(() -> ConsoleLarp.small(easy)).contains("broken"), "an empty GIF");
-        byte[] half = Files.readAllBytes(big.toPath());
-        Files.write(easy.toPath(), Arrays.copyOf(half, half.length / 2));
+        byte[] bytes = Files.readAllBytes(big.toPath()), before = Files.readAllBytes(small.toPath());
+        Files.write(easy.toPath(), Arrays.copyOf(bytes, bytes.length / 2));
         String answer = problem(() -> ConsoleLarp.small(easy));
         check(answer.isEmpty() || answer.contains("broken"), "half of a GIF: " + answer);
+        Files.write(small.toPath(), before);
+        // Its last picture says that it is 65535 wide and high, and everything before that is already written then
+        int last = bytes.length;
+        while (!Arrays.equals(Arrays.copyOfRange(bytes, --last, last + 9), new byte[]{0x2C, 0, 6, 0, 0, (byte) 192, 0, 108, 0}));
+        Arrays.fill(bytes, last + 5, last + 9, (byte) 0xFF);
+        Files.write(easy.toPath(), bytes);
+        check(problem(() -> ConsoleLarp.small(easy)).contains("broken"), "a GIF with a broken end");
+        check(Arrays.equals(Files.readAllBytes(small.toPath()), before), "the GIF from before is still whole then");
         small.delete();
+    }
+
+    /** run.sh gives this as little memory as the packed program has. The files are tiny, they only say that they are huge. */
+    private static void testHuge() throws IOException {
+        File gif = gif(100, 100, 1, 7), photo = File.createTempFile("console-larp-test", ".jpg");
+        photo.deleteOnExit();
+        byte[] bytes = Files.readAllBytes(gif.toPath());
+        bytes[6] = bytes[8] = (byte) 14000;
+        bytes[7] = bytes[9] = (byte) (14000 >> 8);
+        Files.write(gif.toPath(), bytes);
+        check(problem(() -> ConsoleLarp.small(gif)).contains("too big"), "a GIF that does not fit into the memory");
+
+        ImageIO.write(new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB), "jpg", photo);
+        check(ConsoleLarp.open(photo).getWidth() == 100, "a small photo");
+        bytes = Files.readAllBytes(photo.toPath());
+        int size = 0;
+        while ((bytes[size] & 0xFF) != 0xFF || (bytes[size + 1] & 0xFF) != 0xC0) size++;
+        for (int i : new int[]{5, 7}) {
+            bytes[size + i] = (byte) (20000 >> 8);
+            bytes[size + i + 1] = (byte) 20000;
+        }
+        Files.write(photo.toPath(), bytes);
+        check(ConsoleLarp.open(photo) == null, "a photo that does not fit into the memory");
     }
 
     /** The part for Claude and ChatGPT. */

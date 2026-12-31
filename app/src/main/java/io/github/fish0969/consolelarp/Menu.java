@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
@@ -98,6 +99,8 @@ abstract class Menu extends View {
     final RectF box = new RectF();
     /** The same for all styles, so that a new style does not have to read them again. About 2 MB when all are there. */
     private static final Map<Integer, Bitmap> icons = new ConcurrentHashMap<>(); // a new style is made while the one before is still drawn
+    /** The colours of every picture that is still used, for each shape of a tile. The menus ask for them again whenever somebody comes back. */
+    private static final Map<Bitmap, Map<Float, Bitmap>> colours = Collections.synchronizedMap(new WeakHashMap<>());
     private static Bitmap face, roundFace;
 
     /** @param moved runs when something else is chosen with the remote control */
@@ -706,6 +709,10 @@ abstract class Menu extends View {
      * They fill the tile above and below a wide picture, and all around an icon.
      */
     static Bitmap coloursOf(Bitmap picture) {
+        return colours.computeIfAbsent(picture, one -> new ConcurrentHashMap<>()).computeIfAbsent(0f, shape -> drawColours(picture));
+    }
+
+    private static Bitmap drawColours(Bitmap picture) {
         int width = picture.getWidth(), height = picture.getHeight(), strip = height / 12;
         // The corners of icons are often empty, so look further inside
         int inside = width > height ? 0 : height / 6;
@@ -735,8 +742,11 @@ abstract class Menu extends View {
      * @param shape how many times wider than high the tile is
      */
     static Bitmap softColours(Bitmap picture, float shape) {
-        Bitmap colours = coloursOf(picture);
-        if (!isBanner(picture)) return colours;
+        Bitmap small = coloursOf(picture);
+        return isBanner(picture) ? colours.get(picture).computeIfAbsent(shape, one -> drawSoft(picture, small, shape)) : small;
+    }
+
+    private static Bitmap drawSoft(Bitmap picture, Bitmap colours, float shape) {
         Bitmap bitmap = Bitmap.createBitmap(32, 64, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         RectF half = new RectF();

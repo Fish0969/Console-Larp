@@ -3705,6 +3705,8 @@ public final class ConsoleLarp {
             if (last.contains(":")) adb(5, "connect", last);
         });
         worker.scheduleWithFixedDelay(() -> {
+            // While it is minimized nobody sees the answers, and every question is work for the TV
+            if (SwingUtilities.getWindowAncestor(pages) instanceof JFrame window && (window.getExtendedState() & JFrame.ICONIFIED) != 0) return;
             try {
                 look();
             } catch (RuntimeException e) {

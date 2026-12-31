@@ -19,7 +19,9 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** The home screen itself: loads the apps, shows the menu and starts what is chosen. */
 public final class HomeActivity extends Activity implements InputManager.InputDeviceListener {
@@ -35,7 +37,9 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
     /** The one with the big square and the blocks below it. Its own background is only there without a wallpaper. */
     private static final int BLOCKS = 16;
 
-    private final ExecutorService loader = Executors.newSingleThreadExecutor();
+    /** Android can close us while the apps are still loaded, for example right after the TV starts. What comes after that is dropped. */
+    private final ExecutorService loader = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+            new ThreadPoolExecutor.DiscardPolicy());
     private Sounds sounds;
     private FrameLayout screen;
     private Wave wave;
@@ -201,7 +205,6 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
             List<Apps.Column> loaded = Apps.load(this);
             Facts measured = Tv.load(this, loaded);
             Bitmap face = Tv.playerPicture(this);
-            tellComputer("apps", "names=" + Apps.names(this));
             runOnUiThread(() -> {
                 Menu.setFace(face);
                 columns = loaded;
@@ -212,6 +215,7 @@ public final class HomeActivity extends Activity implements InputManager.InputDe
                 }
                 if (!measured.fresh.isEmpty()) sounds.trophy();
             });
+            tellComputer("apps", "names=" + Apps.names(this)); // Last, because nobody at the TV waits for it
         });
     }
 

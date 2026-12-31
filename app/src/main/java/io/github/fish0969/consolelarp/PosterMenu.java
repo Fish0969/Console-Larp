@@ -158,7 +158,6 @@ final class PosterMenu extends ScoreMenu {
         List<Apps.Item> all = new ArrayList<>();
         recent.clear();
         pages.clear();
-        posters.clear();
         store = artOf = null;
         for (Apps.Column column : columns) {
             for (Apps.Item item : column.items) {
@@ -168,6 +167,7 @@ final class PosterMenu extends ScoreMenu {
                 if (item.id.equals(Apps.STORE)) store = item;
             }
         }
+        posters.keySet().retainAll(recent);
         recent.sort((a, b) -> facts.compare(a.id, a.name, b.id, b.name));
         prepare(all);
         dates.clear();

@@ -99,6 +99,7 @@ final class FlatMenu extends ScoreMenu {
     @Override
     void setColumns(List<Apps.Column> columns, String stayOn) {
         this.columns = columns;
+        told = null; // the facts can be new
         List<Apps.Item> all = new ArrayList<>(), pages = new ArrayList<>();
         recent = new ArrayList<>();
         Apps.Item store = null;

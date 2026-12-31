@@ -56,8 +56,10 @@ final class BlockMenu extends ScoreMenu {
     private List<Apps.Column> columns = new ArrayList<>();
     private final List<Apps.Item> recent = new ArrayList<>(), pages = new ArrayList<>();
     private Apps.Item store;
-    /** The pictures of the apps in the shapes of the tiles, made when they are seen for the first time. */
-    private final Map<String, Bitmap> pictures = new HashMap<>();
+    /** The pictures of the apps, by how wide the tile is, made when they are seen for the first time. */
+    private final Map<Apps.Item, Map<Integer, Bitmap>> pictures = new HashMap<>();
+    /** How many apps every section has. */
+    private final Map<String, Integer> sizes = new HashMap<>();
     private final Map<Apps.Item, String[]> abouts = new HashMap<>();
     /** The colours of the app that was opened last, behind everything. */
     private Bitmap back;
@@ -92,8 +94,6 @@ final class BlockMenu extends ScoreMenu {
 
     @Override
     void setColumns(List<Apps.Column> columns, String stayOn) {
-        // Another order of the same apps keeps their pictures
-        if (columns != this.columns) pictures.clear();
         this.columns = columns;
         abouts.clear();
         if (columns.isEmpty()) {
@@ -125,6 +125,7 @@ final class BlockMenu extends ScoreMenu {
         List<Apps.Item> all = new ArrayList<>();
         recent.clear();
         pages.clear();
+        sizes.clear();
         store = null;
         for (Apps.Column column : columns) {
             for (Apps.Item item : column.items) {
@@ -134,9 +135,14 @@ final class BlockMenu extends ScoreMenu {
                 if (item.id.equals(Apps.STORE)) store = item;
             }
         }
+        pictures.keySet().retainAll(recent);
         recent.sort((a, b) -> facts.compare(a.id, a.name, b.id, b.name));
         prepare(all);
         back = null;
+    }
+
+    private int sizeOf(String section) {
+        return sizes.computeIfAbsent(section, one -> gridOf(one).size());
     }
 
     private int kind(Apps.Item app) {
@@ -593,7 +599,7 @@ final class BlockMenu extends ScoreMenu {
             canvas.drawRect(box, paint);
             drawIcon(canvas, iconOf(item), box.centerX(), box.top + (wide ? 105 : 78), wide ? 52 : 60, Color.WHITE);
             if (item.id.startsWith(KIND)) {
-                int many = gridOf(item.id).size();
+                int many = sizeOf(item.id);
                 about = many == 1 ? say(R.string.item_one) : say(R.string.items, many);
             } else if (line == SYSTEM) {
                 about = item.about.isEmpty() ? say(R.string.items, pages.size()) : factOf(item);
@@ -670,7 +676,7 @@ final class BlockMenu extends ScoreMenu {
             canvas.drawRect(0, box.top, 8, box.bottom, paint);
         }
         write(canvas, item.name, 111, box.centerY() + 9, LABEL, normal, Color.WHITE, 250f);
-        write(canvas, String.valueOf(gridOf(item.id).size()), 413, box.centerY() + 9, LABEL, normal, here ? Color.WHITE : QUIET, Paint.Align.RIGHT);
+        write(canvas, String.valueOf(sizeOf(item.id)), 413, box.centerY() + 9, LABEL, normal, here ? Color.WHITE : QUIET, Paint.Align.RIGHT);
     }
 
     /** Which order the apps have. OK takes the next one. */
@@ -734,14 +740,14 @@ final class BlockMenu extends ScoreMenu {
     }
 
     private Bitmap picture(Apps.Item app, int wide, int high) {
-        String key = wide + app.id;
-        Bitmap picture = pictures.get(key);
+        Map<Integer, Bitmap> made = pictures.computeIfAbsent(app, one -> new HashMap<>());
+        Bitmap picture = made.get(wide);
         if (picture == null) {
             // On a card it is a bit higher, because there are words below it
             int up = wide > high ? 44 : 0;
             picture = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888);
             drawPicture(new Canvas(picture), app.picture.bitmap, softColours(app.picture.bitmap, wide / (float) (high + up)), 0, -up, wide, high, up > 0 ? 0.42f : 0.62f, 0.5f);
-            pictures.put(key, picture);
+            made.put(wide, picture);
         }
         return picture;
     }

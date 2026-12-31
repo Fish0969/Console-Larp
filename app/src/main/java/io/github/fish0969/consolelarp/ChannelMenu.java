@@ -87,6 +87,7 @@ final class ChannelMenu extends ScoreMenu {
     private static final LinearGradient ROW_MIRROR = new LinearGradient(0, HIGH, 0, HIGH + MIRROR, 0x58202C10, 0x00202C10, Shader.TileMode.CLAMP);
 
     private final List<Panel[]> channels = new ArrayList<>();
+    private List<Panel[]> channelsBefore = channels;
     private final List<String> names = new ArrayList<>();
     /** What is a green panel, and its icon. */
     private final Map<String, Integer> green;
@@ -147,6 +148,7 @@ final class ChannelMenu extends ScoreMenu {
         Collections.rotate(first.subList(1, first.size()), Math.min(3, recent.size()));
         for (Apps.Item item : kinds.get(Apps.HOME)) if (item.about != null) first.add(item);
 
+        channelsBefore = new ArrayList<>(channels);
         channels.clear();
         names.clear();
         text.setTypeface(normal);
@@ -204,6 +206,11 @@ final class ChannelMenu extends ScoreMenu {
         panel.name = shorten(item.name, WIDE - 2 * NAME_X);
         text.setTextSize(FACT_SIZE);
         panel.fact = shorten(fact, WIDE - 2 * NAME_X);
+        // Its mirror image is slow, so a panel that still looks the same stays. The card changes all the time
+        for (Panel[] panels : channelsBefore) {
+            Panel old = item != card && index < panels.length ? panels[index] : panel;
+            if (old != panel && old.item.picture == item.picture && old.name.equals(panel.name) && old.fact.equals(panel.fact)) return old;
+        }
         if (item == card) {
             panel.icon = person;
             panel.mirror = drawMirror(panel, index);

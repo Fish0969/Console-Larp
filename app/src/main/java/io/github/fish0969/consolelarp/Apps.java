@@ -14,6 +14,7 @@ import android.provider.Settings;
 
 import java.text.Collator;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -101,8 +102,11 @@ final class Apps {
         }
     }
 
+    /** The apps from the last time. An app that is still the same stays the same Item, so the menus can keep what they made of it. */
+    private static Map<String, Item> known = new HashMap<>();
+
     /** Slow because of the pictures, so never call it on the main thread. */
-    static List<Column> load(Context context) {
+    static synchronized List<Column> load(Context context) {
         PackageManager pm = context.getPackageManager();
 
         // The TV entry comes first, so it wins when an app has both.
@@ -127,16 +131,22 @@ final class Apps {
             columns.add(new Column(kind, context.getString(NAMES[kind])));
         }
 
+        Map<String, Item> still = new HashMap<>();
         for (ResolveInfo info : found.values()) {
             Intent start = new Intent(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(new ComponentName(info.activityInfo.packageName, info.activityInfo.name));
             String id = info.activityInfo.packageName;
             // Every console has a store, but none of them has this one
-            Item item = new Item(id, id.equals(STORE) ? context.getString(R.string.store) : info.loadLabel(pm).toString(), null, start,
-                    new Picture(pictureOf(info, pm)));
+            String name = id.equals(STORE) ? context.getString(R.string.store) : info.loadLabel(pm).toString();
+            // Android puts an app into another folder when it is updated, and only then it can have a new picture
+            String look = info.activityInfo.name + " " + info.activityInfo.applicationInfo.sourceDir + " " + name;
+            Item item = known.get(look);
+            if (item == null) item = new Item(id, name, null, start, new Picture(pictureOf(info, pm)));
+            still.put(look, item);
             columns.get(kindOf(info.activityInfo.applicationInfo)).items.add(item);
         }
+        known = still;
 
         Collator alphabet = Collator.getInstance();
         for (Column column : columns) {

@@ -230,7 +230,6 @@ final class CoverMenu extends Menu {
     /** Puts the apps and the pages into the lists that the lines are made of. */
     private void sort(List<Apps.Column> columns) {
         items.clear();
-        tiles.clear();
         kinds.clear();
         recent.clear();
         pages.clear();
@@ -249,9 +248,10 @@ final class CoverMenu extends Menu {
                 recent.add(item);
                 appBytes += facts.app(item.id).size;
                 kinds.put(item, column);
-                tiles.put(item, drawTile(item));
+                tiles.computeIfAbsent(item, this::drawTile);
             }
         }
+        tiles.keySet().retainAll(recent);
         recent.sort((a, b) -> facts.compare(a.id, a.name, b.id, b.name));
         earned = facts.earned();
         counts = Facts.count(earned);

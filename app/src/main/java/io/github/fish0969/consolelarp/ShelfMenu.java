@@ -61,6 +61,8 @@ final class ShelfMenu extends ScoreMenu {
     private final List<Apps.Item> recent = new ArrayList<>(), pages = new ArrayList<>();
     private final Map<Apps.Item, Bitmap> tiles = new HashMap<>();
     private final Map<Apps.Item, String[]> names = new HashMap<>();
+    /** How many apps every section has. */
+    private final Map<String, Integer> sizes = new HashMap<>();
     private Apps.Item store;
     private Bitmap browse, fresh;
 
@@ -119,7 +121,7 @@ final class ShelfMenu extends ScoreMenu {
         List<Apps.Item> all = new ArrayList<>();
         recent.clear();
         pages.clear();
-        tiles.clear();
+        sizes.clear();
         names.clear();
         browse = fresh = null;
         store = null;
@@ -131,6 +133,7 @@ final class ShelfMenu extends ScoreMenu {
                 if (item.id.equals(Apps.STORE)) store = item;
             }
         }
+        tiles.keySet().retainAll(recent);
         recent.sort((a, b) -> facts.compare(a.id, a.name, b.id, b.name));
         prepare(all);
     }
@@ -757,7 +760,7 @@ final class ShelfMenu extends ScoreMenu {
     // ---- The page with all apps, achievements and settings ----
 
     private void drawPage(Canvas canvas, float width) {
-        int layer = canvas.saveLayerAlpha(0, 0, width, 1080, (int) (255 * over));
+        int layer = over < 1 ? canvas.saveLayerAlpha(0, 0, width, 1080, (int) (255 * over)) : canvas.save();
         fill(PAGE[look]);
         canvas.drawRect(0, 0, width, 1080, paint);
         canvas.translate(0, 50 * (1 - over));
@@ -799,7 +802,7 @@ final class ShelfMenu extends ScoreMenu {
                 canvas.drawRoundRect(box.left, box.top + 16, box.left + 5, box.bottom - 16, 2, 2, paint);
             }
             write(canvas, item.name, box.left + 22, box.centerY() + 10, 29, here ? WORDS[this.look] : QUIET[this.look], box.width() - 90);
-            int count = item.id.equals(ACHIEVEMENTS) ? goals.size() : gridOf(item.id).size();
+            int count = item.id.equals(ACHIEVEMENTS) ? goals.size() : sizes.computeIfAbsent(item.id, one -> gridOf(one).size());
             write(canvas, String.valueOf(count), box.right - 18, box.centerY() + 9, 24, normal, QUIET[this.look], Paint.Align.RIGHT);
             if (isChosen(NAV, i)) drawRing(canvas, box, CORNER);
         }

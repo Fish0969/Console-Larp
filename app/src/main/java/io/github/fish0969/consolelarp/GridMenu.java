@@ -102,9 +102,6 @@ final class GridMenu extends Menu {
         news.clear();
         newsLines.clear();
         newsTimes.clear();
-        pictures.clear();
-        backs.clear();
-        faded.clear();
         written = null; // the facts can be new
         List<Apps.Item> apps = new ArrayList<>();
         Apps.Item store = null;
@@ -119,6 +116,7 @@ final class GridMenu extends Menu {
             }
         }
         if (store != null) apps.add(Math.min(3, apps.size()), store);
+        for (Map<Apps.Item, Bitmap> made : Arrays.asList(pictures, backs, faded)) made.keySet().retainAll(apps);
         if (apps.isEmpty() && settings.isEmpty()) {
             page = HOME;
             lines = Collections.emptyList();

@@ -277,7 +277,7 @@ abstract class ScoreMenu extends Menu {
 
     /** What can be done with an app: a plate in the middle, with a line around the chosen one. */
     final void drawSheet(Canvas canvas, float width, float corner, int plate, int words, int quiet, int mark) {
-        int layer = canvas.saveLayerAlpha(0, 0, width, 1080, (int) (255 * options.seen));
+        int layer = options.seen < 1 ? canvas.saveLayerAlpha(0, 0, width, 1080, (int) (255 * options.seen)) : canvas.save();
         fill(0xB0000000);
         canvas.drawRect(0, 0, width, 1080, paint);
         float high = 146 + options.down(options.rows.size(), OPTION_HIGH, ORDER_HIGH);

@@ -91,6 +91,7 @@ public final class ConsoleLarpTest {
             check(ConsoleLarp.newer(page, "1.0.9").isEmpty(), "not a newer version: " + page);
         }
         check(Files.readString(Path.of("app/build.gradle")).contains("versionName '" + ConsoleLarp.VERSION + "'"), "the app and the program for the PC have the same version");
+        testUpdate();
 
         String ads = "com.google.android.tvrecommendations", offers = "com.mitv.tvhome.oemtab";
         ConsoleLarp.Look removed = new ConsoleLarp.Look("ours=" + ads + " gone.app\nall=package:" + ads + " package:" + offers
@@ -226,6 +227,32 @@ public final class ConsoleLarpTest {
         }
         check(problem(() -> ConsoleLarp.Apk.read(file.toFile())).contains("not an app"), "a broken app");
         Files.delete(file);
+    }
+
+    /** A newer version in the place of an older one, in a made-up folder. */
+    private static void testUpdate() throws IOException {
+        Path folder = Files.createTempDirectory("console-larp-test"), zip = folder.resolve("code.zip"), newer = folder.resolve("new/inside"), here = folder.resolve("here");
+        try (ZipOutputStream all = new ZipOutputStream(Files.newOutputStream(zip))) {
+            for (String name : new String[]{"Console-Larp-9/", "Console-Larp-9/pc/", "Console-Larp-9/pc/a.txt", "Console-Larp-9/app/src/main/b.txt", "Console-Larp-9/../../evil.txt"}) {
+                all.putNextEntry(new ZipEntry(name));
+                if (!name.endsWith("/")) all.write("new".getBytes());
+            }
+        }
+        for (String name : new String[]{"pc/a.txt", "pc/gone.txt", "pc/platform-tools/adb", "app/src/main/b.txt", "start.jar"}) {
+            Files.createDirectories(here.resolve(name).getParent());
+            Files.writeString(here.resolve(name), "old");
+        }
+        ConsoleLarp.unpack(zip, newer);
+        try (Stream<Path> all = Files.walk(folder)) {
+            check(all.noneMatch(file -> file.endsWith("evil.txt")), "nothing is unpacked outside of the folder");
+        }
+        ConsoleLarp.mirror(newer, here);
+        check(Files.readString(here.resolve("pc/a.txt")).equals("new") && Files.readString(here.resolve("app/src/main/b.txt")).equals("new"), "the new files");
+        check(!Files.exists(here.resolve("pc/gone.txt")), "a file that the new version does not have");
+        check(Files.exists(here.resolve("pc/platform-tools/adb")) && Files.exists(here.resolve("start.jar")), "ADB and the launcher stay");
+        try (Stream<Path> all = Files.walk(folder)) {
+            for (Path file : all.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);
+        }
     }
 
     /** Wallpapers that Steam downloaded, in a made-up folder. */

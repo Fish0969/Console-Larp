@@ -60,4 +60,28 @@ answer=$({
 } | "$java" -Djava.awt.headless=true "-Dconsole-larp.folder=$here" "$here/ConsoleLarp.java" mcp)
 echo "$answer" | cut -c1-300
 grep -q '"id":2.*No TV yet' <<< "$answer"
+
+echo "--- Replaces itself with a newer version and opens again"
+# Nobody may write into /opt, so on Linux it is the one in the folder
+if [ "$(uname -s)" = Linux ]; then start=$place/"Console Larp/bin/Console Larp" app=$place/"Console Larp/lib/app"; fi
+# A small website in the place of GitHub, where this code is version 99.0
+site=$(mktemp -d)
+mkdir -p "$site/archive/refs/tags" "$site/releases/download/v99.0"
+cp app/build/outputs/apk/debug/app-debug.apk "$site/releases/download/v99.0/console-larp-tv.apk"
+git archive --prefix=Console-Larp-99.0/ HEAD | tar -x -C "$site"
+perl -pi -e 's/VERSION = "[\d.]+"/VERSION = "99.0"/' "$site/Console-Larp-99.0/pc/ConsoleLarp.java"
+jar --create --no-manifest --file "$site/archive/refs/tags/v99.0.zip" -C "$site" Console-Larp-99.0
+jwebserver -p 8123 -d "$site" &
+web=$!
+sleep 3
+JAVA_TOOL_OPTIONS=-Dconsole-larp.project=http://127.0.0.1:8123 "$start" update 99.0
+grep -q 'VERSION = "99.0"' "$app/pc/ConsoleLarp.java"
+sleep 12
+photo "$shots/updated.png"
+# This only works when the new one is really open
+case "$(uname -s)" in
+    MINGW*|MSYS*) taskkill //F //IM "Console Larp.exe" ;;
+    *) pkill -f "Console Larp" ;;
+esac
+kill $web
 echo "The package works."

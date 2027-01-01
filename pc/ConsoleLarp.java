@@ -256,6 +256,14 @@ public final class ConsoleLarp {
             System.out.println(STARTS);
             System.exit(0);
         }
+        // The same as the button, for the tests: "update 1.0.6"
+        if (args.length > 1 && args[0].equals("update")) {
+            ConsoleLarp program = new ConsoleLarp();
+            program.newProgram = args[1];
+            program.getNewest(true, null);
+            System.out.println(program.notice);
+            System.exit(1); // It only comes here when the program was not replaced
+        }
         System.setProperty("awt.useSystemAAFontSettings", "on");
         SwingUtilities.invokeLater(() -> {
             ConsoleLarp program = new ConsoleLarp();
@@ -269,6 +277,7 @@ public final class ConsoleLarp {
             window.setSize(Math.min(window.getWidth(), screen.width), Math.min(window.getHeight(), screen.height));
             window.setLocationRelativeTo(null);
             window.setVisible(true);
+            if (args.length > 0 && args[0].equals("updated")) program.notice("Console Larp is version " + VERSION + " now.");
             program.start();
         });
     }
@@ -1044,9 +1053,13 @@ public final class ConsoleLarp {
         }
     };
     /** Beside the address. Green when there is something to do, otherwise grey. */
-    private final Flat install = new Flat("Update TV"), uninstall = new Flat("Uninstall");
-    /** Only there when this program itself has a newer version. */
-    private final Flat download = new Flat("");
+    private final Flat install = new Flat("Update"), uninstall = new Flat("Uninstall");
+    /** Whether the TV that is used has no app that listens to us, or only an older one. */
+    private boolean missing, behind;
+    /** The version that is newer than this program, or an empty text. */
+    private volatile String newProgram = "";
+    /** The number of the app in that version. */
+    private volatile int newestApp;
     /** The TV that is used, as the window shows it. */
     private Tv shownTv;
     private final Wallpaper wallpaper;
@@ -1086,7 +1099,11 @@ public final class ConsoleLarp {
         other.add(connect);
         install.green = true;
         install.setForeground(BACK);
-        install.addActionListener(e -> click(this::install));
+        UpdatePage update = new UpdatePage();
+        install.addActionListener(e -> {
+            if (missing) click(() -> install(BUILT));
+            else update.open();
+        });
         other.add(install);
         UninstallPage goodbye = new UninstallPage();
         uninstall.addActionListener(e -> goodbye.open(shownTv));
@@ -1122,12 +1139,6 @@ public final class ConsoleLarp {
         JPanel top = clear(new JPanel(new BorderLayout(0, 20)));
         top.add(label("Console Larp", thin.deriveFont(36f), TEXT), BorderLayout.NORTH);
         top.add(categories, BorderLayout.CENTER);
-        download.green = true;
-        download.setForeground(BACK);
-        download.setVisible(false);
-        download.setToolTipText("There is a newer Console Larp for this computer");
-        download.addActionListener(e -> download());
-        top.add(download, BorderLayout.SOUTH);
         JPanel side = clear(new JPanel(new BorderLayout()));
         side.add(top, BorderLayout.NORTH);
         side.add(switches, BorderLayout.SOUTH);
@@ -1159,6 +1170,7 @@ public final class ConsoleLarp {
         pages.add(profile, "profile");
         pages.add(debloat, "debloat");
         pages.add(goodbye, "uninstall");
+        pages.add(update, "update");
         pages.add(aiPage, "ai");
         pages.add(help(), "help");
         show(List.of(), null, null, false, "Looking for TVs...");
@@ -1258,9 +1270,11 @@ public final class ConsoleLarp {
                 : ownHome ? "On: Console Larp opens, your home screen stays." : "On: Console Larp becomes the home screen.");
         int off = ready ? look.removed().size() : 0;
         clean.set(ready, off > 0, off == 0 ? "Switch off ads and apps that nobody needs." : off == 1 ? "1 thing is off. Click to change it." : off + " things are off. Click to change it.");
-        install.setText(!ready || usable ? "Update TV" : "Install");
-        install.setEnabled(ready && (!usable || look.isBehind(newest)));
-        install.setToolTipText(install.isEnabled() ? "Puts the newest Console Larp on this TV" : ready ? "This TV has the newest Console Larp" : null);
+        missing = ready && !usable;
+        behind = usable && look.isBehind(Math.max(newest, newestApp));
+        install.setText(missing ? "Install" : "Update");
+        install.setEnabled(missing || behind || !newProgram.isEmpty());
+        install.setToolTipText(missing ? "Puts Console Larp on this TV" : install.isEnabled() ? "There is a newer Console Larp, first it asks what to update" : "Nothing newer is known");
         uninstall.setEnabled(ready && look.installed());
         uninstall.setToolTipText(uninstall.isEnabled() ? "Deletes Console Larp from this TV, first it asks" : null);
         shownTv = tvs.stream().filter(tv -> tv.address.equals(chosen)).findFirst().orElse(null);
@@ -1292,8 +1306,9 @@ public final class ConsoleLarp {
     }
 
     private static Font font(String name) {
-        try {
-            Font font = Font.createFont(Font.TRUETYPE_FONT, new File(HERE, "../app/src/main/assets/" + name));
+        // Not the file itself, because Java would keep it open, and then Windows lets no update replace it
+        try (InputStream file = Files.newInputStream(HERE.toPath().resolve("../app/src/main/assets/" + name))) {
+            Font font = Font.createFont(Font.TRUETYPE_FONT, file);
             GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(font); // Texts with more than one line look it up by its name
             return font;
         } catch (IOException | FontFormatException e) {
@@ -1614,14 +1629,19 @@ public final class ConsoleLarp {
         }
     }
 
-    /** One answer to the question where an app has to be deleted, and what stays then. */
+    /** One answer to the question where an app has to be deleted or updated, and what happens then. */
     private final class Place extends Flat {
         private final double[][] icon;
-        private final String more;
+        private String more;
+        Color colour = RED;
 
         Place(double[][] icon, String text, String more) {
             super(text);
             this.icon = icon;
+            say(more);
+        }
+
+        void say(String more) {
             this.more = more;
             getAccessibleContext().setAccessibleDescription(more);
         }
@@ -1630,10 +1650,10 @@ public final class ConsoleLarp {
         protected void paintComponent(Graphics g) {
             Graphics2D canvas = smooth(g);
             if (!isEnabled()) canvas.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.35f));
-            // All of it gets red under the mouse, before that only the icon
-            canvas.setColor(isLit() ? RED : LIGHT_BOX);
+            // All of it gets the colour under the mouse, before that only the icon
+            canvas.setColor(isLit() ? colour : LIGHT_BOX);
             canvas.fill(round(0, 0, getWidth(), getHeight(), 14));
-            canvas.setColor(RED);
+            canvas.setColor(colour);
             canvas.fill(round(8, getHeight() / 2.0 - 16, 32, 32, 10));
             canvas.setColor(TEXT);
             canvas.setFont(normal.deriveFont(15f));
@@ -2580,6 +2600,57 @@ public final class ConsoleLarp {
             this.tv = tv;
             from.setText("This deletes Console Larp from the TV \"" + tv.name + "\".");
             turnTo("uninstall");
+        }
+    }
+
+    /** Asks what gets the newest version: this program, the app on the TV, or both. */
+    private final class UpdatePage extends JPanel {
+        private final Place both = new Place(ARROW, "Update both", " "), program = new Place(LAPTOP, "Only this program", " "), app = new Place(SCREEN, "Only the TV", " ");
+        private Tv tv;
+
+        UpdatePage() {
+            super(new BorderLayout());
+            setBackground(BACK);
+            setBorder(BorderFactory.createEmptyBorder(24, 32, 20, 32));
+            JPanel top = clear(new JPanel(new BorderLayout(0, 4)));
+            top.add(label("Update", thin.deriveFont(34f), TEXT), BorderLayout.NORTH);
+            top.add(label("What should get the newest version?", normal.deriveFont(16f), GREY), BorderLayout.CENTER);
+
+            JPanel places = clear(new JPanel(new GridLayout(0, 1, 0, 12)));
+            for (Place place : List.of(both, program, app)) {
+                place.colour = new Color(0x3C7A10); // Darker than GREEN, so that white words can be read on it
+                place.setPreferredSize(new Dimension(460, 62));
+                place.addActionListener(e -> {
+                    String address = place == program ? null : tv.address; // The page may be open for another TV when it is its turn
+                    turnTo("main");
+                    click(() -> getNewest(place != app, address));
+                });
+                places.add(place);
+            }
+            Flat cancel = new Flat("Cancel");
+            cancel.addActionListener(e -> turnTo("main"));
+            JPanel all = clear(new JPanel(new BorderLayout(0, 30)));
+            all.add(top, BorderLayout.NORTH);
+            all.add(places, BorderLayout.CENTER);
+            JPanel bottom = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));
+            bottom.add(cancel);
+            all.add(bottom, BorderLayout.SOUTH);
+            JPanel left = clear(new JPanel(new BorderLayout())); // Not wider and not higher than it has to be
+            left.add(all, BorderLayout.WEST);
+            add(left, BorderLayout.NORTH);
+        }
+
+        void open() {
+            tv = shownTv;
+            boolean newer = !newProgram.isEmpty();
+            both.setEnabled(newer && behind);
+            program.setEnabled(newer);
+            app.setEnabled(behind);
+            both.say(both.isEnabled() ? "First the TV, then this program" : "Only one of them has something new");
+            program.say(!newer ? "Version " + VERSION + " is the newest" : Files.isWritable(HERE.toPath()) ? "Version " + newProgram + ", it closes and opens again by itself"
+                    : "Your browser downloads version " + newProgram);
+            app.say(behind ? "A newer app for \"" + tv.name + "\"" : usable ? "\"" + tv.name + "\" has the newest app" : "No TV is ready");
+            turnTo("update");
         }
     }
 
@@ -3649,10 +3720,12 @@ public final class ConsoleLarp {
         if (ask().removed().isEmpty()) shell("rm -f " + OFF_FILE);
     }
 
-    private void install() {
+    private boolean install(File app) {
         Look before = ask();
+        if (!put(app)) return false;
         // A newer one does not come in front of another home screen or a film
-        if (put(BUILT)) installed(!before.installed() || before.isOld() || before.onScreen());
+        installed(!before.installed() || before.isOld() || before.onScreen());
+        return true;
     }
 
     /** What our app needs after a new one was put on the TV. */
@@ -3789,7 +3862,7 @@ public final class ConsoleLarp {
     private volatile long noticeEnd;
 
     void start() {
-        CompletableFuture.supplyAsync(ConsoleLarp::newestRelease).thenAccept(page -> SwingUtilities.invokeLater(() -> offer(newer(page, VERSION))));
+        CompletableFuture.runAsync(this::lookForNewer);
         worker.execute(() -> {
             if (adb == null) return;
             startAdb();
@@ -3811,16 +3884,41 @@ public final class ConsoleLarp {
 
     /** The same number as versionName in app/build.gradle. */
     static final String VERSION = "1.0.5";
-    private static final String RELEASES = "https://github.com/Fish0969/Console-Larp/releases/latest";
+    /** The tests have a small website of their own. */
+    private static final String PROJECT = System.getProperty("console-larp.project", "https://github.com/Fish0969/Console-Larp"), RELEASES = PROJECT + "/releases/latest";
+    /** What starts the packed program, or an empty text. Without a package somebody works on the code, and an update would destroy that work. */
+    private static final String LAUNCHER = System.getProperty("jpackage.app-path", "");
+    /** What an update replaces, the same as in pack.sh. */
+    private static final List<String> PARTS = List.of("app/src", "app/build.gradle", "app/build/outputs/apk/debug/app-debug.apk", "pc", "tests",
+            "gradle", "gradlew", "gradlew.bat", "gradle.properties", "settings.gradle", "classes");
 
-    /** The address of the page with the newest release, GitHub sends everybody there. Nothing is told about this computer or the TV. */
-    private static String newestRelease() {
+    /** Asks the page of this project. Nothing is told about this computer or the TV. */
+    private static <T> HttpResponse<T> gitHub(String method, String place, HttpResponse.BodyHandler<T> kind) throws IOException {
+        HttpRequest question = HttpRequest.newBuilder(URI.create(PROJECT + place)).method(method, HttpRequest.BodyPublishers.noBody()).build();
         try {
-            HttpRequest question = HttpRequest.newBuilder(URI.create(RELEASES)).method("HEAD", HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(30)).build();
-            return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build()
-                    .send(question, HttpResponse.BodyHandlers.discarding()).headers().firstValue("location").orElse("");
-        } catch (IOException | InterruptedException e) {
-            return ""; // Without internet the program works too
+            HttpResponse<T> answer = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(15)).build()
+                    .sendAsync(question, kind).get(5, TimeUnit.MINUTES);
+            if (answer.statusCode() == 200) return answer;
+            throw new IOException("GitHub answers " + answer.statusCode() + ".");
+        } catch (ExecutionException | TimeoutException e) {
+            throw new IOException("GitHub does not answer. Is this computer online?");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("It was stopped.");
+        }
+    }
+
+    /** Looks once whether there is a newer version, and which app for the TV it has. */
+    private void lookForNewer() {
+        if (LAUNCHER.isEmpty()) return;
+        try {
+            String version = newer(gitHub("HEAD", "/releases/latest", HttpResponse.BodyHandlers.discarding()).uri().toString(), VERSION);
+            if (version.isEmpty()) return;
+            Matcher app = Pattern.compile("versionCode (\\d{1,6})").matcher(gitHub("GET", "/raw/v" + version + "/app/build.gradle", HttpResponse.BodyHandlers.ofString()).body());
+            if (app.find()) newestApp = Integer.parseInt(app.group(1));
+            newProgram = version;
+        } catch (IOException e) {
+            // Without internet the program works too
         }
     }
 
@@ -3834,14 +3932,118 @@ public final class ConsoleLarp {
         return Stream.of(version.split("\\.")).mapToInt(Integer::parseInt).toArray();
     }
 
-    private void offer(String version) {
-        download.setText("Download version " + version);
-        download.setVisible(!version.isEmpty());
-        content.revalidate();
-        content.repaint();
+    /**
+     * Gets the newest version and puts it on the TV, or in the place of this program, or both. Then this program opens again.
+     *
+     * @param tv the address of the TV that gets it, or null
+     */
+    private void getNewest(boolean program, String tv) {
+        String version = newProgram;
+        Path folder = null;
+        try {
+            folder = Files.createTempDirectory("console-larp");
+            File app = BUILT;
+            boolean here = program && Files.isWritable(HERE.toPath());
+            if (here || tv != null && newestApp > newest) {
+                SwingUtilities.invokeLater(() -> say("Downloading version " + version + "..."));
+                app = gitHub("GET", "/releases/download/v" + version + "/console-larp-tv.apk", HttpResponse.BodyHandlers.ofFile(folder.resolve("tv.apk"))).body().toFile();
+            }
+            if (here) {
+                Path zip = gitHub("GET", "/archive/refs/tags/v" + version + ".zip", HttpResponse.BodyHandlers.ofFile(folder.resolve("code.zip"))).body();
+                here = prepare(zip, app, folder.resolve("new"));
+            }
+            // The TV comes first, because this program is gone after its own turn
+            if (tv != null && !used.equals(tv)) {
+                notice("This is another TV now, so nothing was updated.");
+                return;
+            }
+            if (tv != null && !install(app)) return;
+            if (here) {
+                replace(folder.resolve("new"));
+                // The launcher marks what it started, and would think that this one is only its own second half
+                ProcessBuilder next = new ProcessBuilder(LAUNCHER, "updated").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD);
+                next.environment().remove("_JPACKAGE_LAUNCHER");
+                next.start();
+                clean(folder);
+                System.exit(0);
+            }
+            if (program) download();
+            else notice("The TV has the newest Console Larp now.");
+        } catch (IOException | UncheckedIOException e) {
+            notice("The update did not work. " + e.getMessage());
+        } finally {
+            if (folder != null) clean(folder);
+        }
     }
 
-    /** Opens the package for this computer in the browser. Linux has two kinds, so there it is the page with all of them. */
+    /** Unpacks the code of a version and makes a program of it. @return whether that starts here, a later one may need a newer Java than the one in this package */
+    private static boolean prepare(Path zip, File app, Path to) throws IOException {
+        unpack(zip, to);
+        to.resolve("gradlew").toFile().setExecutable(true); // A zip forgets that
+        Path built = to.resolve(PARTS.get(2)), code = to.resolve("pc/ConsoleLarp.java");
+        Files.createDirectories(built.getParent());
+        Files.copy(app.toPath(), built);
+        OutputStream nowhere = OutputStream.nullOutputStream();
+        if (ToolProvider.getSystemJavaCompiler().run(null, nowhere, nowhere, "-encoding", "UTF-8", "-d", to.resolve("classes").toString(), code.toString()) != 0) return false;
+        try {
+            tryOut(to.resolve("pc").toFile(), code.toString());
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    static void unpack(Path zip, Path to) throws IOException {
+        try (ZipFile all = new ZipFile(zip.toFile())) {
+            for (ZipEntry entry : Collections.list(all.entries())) {
+                Path file = to.resolve(entry.getName().replaceFirst("^[^/]*/", "")).normalize(); // GitHub puts everything into one folder
+                if (entry.isDirectory() || !file.startsWith(to)) continue;
+                Files.createDirectories(file.getParent());
+                try (InputStream from = all.getInputStream(entry)) {
+                    Files.copy(from, file);
+                }
+            }
+        }
+    }
+
+    /** Puts a new version in the place of this one. What was here before is kept, like everything that an AI changes. */
+    private static void replace(Path with) throws IOException {
+        Path here = new File(HERE, "..").getCanonicalFile().toPath(), before = nextCopy();
+        mirror(here, before);
+        try {
+            mirror(with, here);
+        } catch (IOException | UncheckedIOException e) {
+            mirror(before, here);
+            throw new IOException("This program stays as it was, because a file could not be changed: " + e.getMessage());
+        }
+    }
+
+    /** Makes the program in one folder the same as the one in another folder. */
+    static void mirror(Path from, Path to) throws IOException {
+        for (String part : PARTS) {
+            for (Path file : filesIn(from.resolve(part))) {
+                Path place = to.resolve(from.relativize(file));
+                if (Files.exists(place) && Files.mismatch(file, place) < 0) continue;
+                Files.createDirectories(place.getParent());
+                Files.copy(file, place, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+            }
+            // An old file between new ones could stop the app from being built
+            for (Path file : filesIn(to.resolve(part))) if (!Files.exists(from.resolve(to.relativize(file)))) Files.delete(file);
+        }
+    }
+
+    /** Without what the running program keeps open: ADB, and the only jar here, because a package starts with every jar that it has. */
+    private static List<Path> filesIn(Path place) throws IOException {
+        if (!Files.exists(place)) return List.of();
+        try (Stream<Path> all = Files.walk(place)) {
+            return all.filter(file -> Files.isRegularFile(file) && !file.toString().endsWith(".jar") && !place.relativize(file).startsWith("platform-tools")).toList();
+        }
+    }
+
+    /**
+     * Opens the package for this computer in the browser, for a program that cannot change itself: it is in a folder of the system, or the new one
+     * needs more than its files. Linux has two kinds, so there it is the page with all of them.
+     */
     private void download() {
         boolean mac = System.getProperty("os.name").startsWith("Mac"), arm = System.getProperty("os.arch").equals("aarch64");
         String file = WINDOWS ? "/download/console-larp-windows.zip" : mac ? "/download/console-larp-mac-" + (arm ? "apple-chip" : "intel") + ".dmg" : "";
@@ -3852,7 +4054,6 @@ public final class ConsoleLarp {
         } catch (IOException | UnsupportedOperationException e) {
             notice("No browser opened. The new version is on " + RELEASES.substring(8));
         }
-        say(notice);
     }
 
     /** Until the click is done, the window keeps showing what was clicked. */
@@ -3923,7 +4124,7 @@ public final class ConsoleLarp {
     private String textFor(Look look) {
         if (!look.installed()) return "Console Larp is not on this TV yet. Click Install.";
         if (used.equals(old) || look.isOld()) return "This TV has an older Console Larp. Click Install to get the new one.";
-        if (look.isBehind(newest)) return "There is a newer Console Larp for this TV. Click Update TV.";
+        if (look.isBehind(Math.max(newest, newestApp))) return "There is a newer Console Larp for this TV. Click Update.";
         if (look.asleep()) return "The TV is asleep. A click on a style wakes it.";
         if (look.isHome()) return "Click a style, and the TV changes at once.";
         if (look.isCustom(look.homeApp())) return "Your own home screen is on. Click a style to bring Console Larp back.";
@@ -4294,7 +4495,7 @@ public final class ConsoleLarp {
                 String page = word(wish, "page", "main");
                 File picture = File.createTempFile("console-larp", ".png");
                 try {
-                    tryOut(new File(HERE, "ConsoleLarp.java").getPath(), page, picture.getPath());
+                    tryOut(HERE, new File(HERE, "ConsoleLarp.java").getPath(), page, picture.getPath());
                     yield new Answer("The window with " + page + ":", ImageIO.read(picture));
                 } finally {
                     picture.delete();
@@ -4642,6 +4843,11 @@ public final class ConsoleLarp {
         return file.getName().replaceFirst(".*\\.", "").toLowerCase(Locale.ROOT).replace("jpeg", "jpg");
     }
 
+    /** A new folder for code that gets changed now. */
+    private static Path nextCopy() {
+        return APPS.toPath().resolveSibling("code").resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss-SSS")));
+    }
+
     /** Copies a file away before an AI changes it. */
     private static String keepOld(File file) throws IOException {
         Path here = HERE.getCanonicalFile().toPath();
@@ -4649,7 +4855,7 @@ public final class ConsoleLarp {
             throw new IOException("Nothing was changed, because Console Larp is in a folder where nothing may be changed. The user has to move it, for example to Documents.");
         }
         if (!file.exists()) return "";
-        Path copy = APPS.toPath().resolveSibling("code").resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss-SSS"))).resolve(file.getName());
+        Path copy = nextCopy().resolve(file.getName());
         Files.createDirectories(copy.getParent());
         Files.copy(file.toPath(), copy);
         return " The one from before is " + copy + ".";
@@ -4723,7 +4929,7 @@ public final class ConsoleLarp {
             // A mistake in this file would mean that the program never starts again, so it has to start once before it is saved
             Path folder = Files.createTempDirectory("console-larp");
             try {
-                tryOut(Files.writeString(folder.resolve("ConsoleLarp.java"), text).toString());
+                tryOut(HERE, Files.writeString(folder.resolve("ConsoleLarp.java"), text).toString());
             } catch (IOException e) {
                 throw new IOException("Nothing was changed. " + e.getMessage());
             } finally {
@@ -4743,9 +4949,13 @@ public final class ConsoleLarp {
                 ? " photo_of_program shows how it looks. The user sees it after starting the program again." : name.startsWith("tests/") ? "" : " build_app brings it to the TV.");
     }
 
-    /** @param words what the program should do after it started, see "check" in main */
-    private static void tryOut(String program, String... words) throws IOException {
+    /**
+     * @param folder where it finds its pictures
+     * @param words  what the program should do after it started, see "check" in main
+     */
+    private static void tryOut(File folder, String program, String... words) throws IOException {
         List<String> command = new ArrayList<>(starter());
+        command.set(command.size() - 3, "-Dconsole-larp.folder=" + folder.getCanonicalPath());
         command.set(command.size() - 2, program);
         command.set(command.size() - 1, "check");
         command.addAll(List.of(words));

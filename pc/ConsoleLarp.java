@@ -4067,7 +4067,7 @@ public final class ConsoleLarp {
                         "data", Json.of("supported", List.of(PROTOCOL), "requested", protocol)));
                 continue;
             }
-            Map<String, Object> us = Json.of("name", AI, "title", "Console Larp", "version", "1.0.3"), can = Json.of("tools", Json.of());
+            Map<String, Object> us = Json.of("name", AI, "title", "Console Larp", "version", "1.0.4"), can = Json.of("tools", Json.of());
             switch (String.valueOf(call.get("method"))) {
                 case "initialize" -> {
                     Object asked = wish.get("protocolVersion");

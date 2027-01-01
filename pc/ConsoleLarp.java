@@ -6,6 +6,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Cursor;
+import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FileDialog;
 import java.awt.FlowLayout;
@@ -1043,7 +1044,9 @@ public final class ConsoleLarp {
         }
     };
     /** Beside the address. Green when there is something to do, otherwise grey. */
-    private final Flat install = new Flat("Update"), uninstall = new Flat("Uninstall");
+    private final Flat install = new Flat("Update TV"), uninstall = new Flat("Uninstall");
+    /** Only there when this program itself has a newer version. */
+    private final Flat download = new Flat("");
     /** The TV that is used, as the window shows it. */
     private Tv shownTv;
     private final Wallpaper wallpaper;
@@ -1119,6 +1122,12 @@ public final class ConsoleLarp {
         JPanel top = clear(new JPanel(new BorderLayout(0, 20)));
         top.add(label("Console Larp", thin.deriveFont(36f), TEXT), BorderLayout.NORTH);
         top.add(categories, BorderLayout.CENTER);
+        download.green = true;
+        download.setForeground(BACK);
+        download.setVisible(false);
+        download.setToolTipText("There is a newer Console Larp for this computer");
+        download.addActionListener(e -> download());
+        top.add(download, BorderLayout.SOUTH);
         JPanel side = clear(new JPanel(new BorderLayout()));
         side.add(top, BorderLayout.NORTH);
         side.add(switches, BorderLayout.SOUTH);
@@ -1249,7 +1258,7 @@ public final class ConsoleLarp {
                 : ownHome ? "On: Console Larp opens, your home screen stays." : "On: Console Larp becomes the home screen.");
         int off = ready ? look.removed().size() : 0;
         clean.set(ready, off > 0, off == 0 ? "Switch off ads and apps that nobody needs." : off == 1 ? "1 thing is off. Click to change it." : off + " things are off. Click to change it.");
-        install.setText(!ready || usable ? "Update" : "Install");
+        install.setText(!ready || usable ? "Update TV" : "Install");
         install.setEnabled(ready && (!usable || look.isBehind(newest)));
         install.setToolTipText(install.isEnabled() ? "Puts the newest Console Larp on this TV" : ready ? "This TV has the newest Console Larp" : null);
         uninstall.setEnabled(ready && look.installed());
@@ -3780,6 +3789,7 @@ public final class ConsoleLarp {
     private volatile long noticeEnd;
 
     void start() {
+        CompletableFuture.supplyAsync(ConsoleLarp::newestRelease).thenAccept(page -> SwingUtilities.invokeLater(() -> offer(newer(page, VERSION))));
         worker.execute(() -> {
             if (adb == null) return;
             startAdb();
@@ -3797,6 +3807,52 @@ public final class ConsoleLarp {
                 e.printStackTrace();
             }
         }, 0, 2, TimeUnit.SECONDS);
+    }
+
+    /** The same number as versionName in app/build.gradle. */
+    static final String VERSION = "1.0.4";
+    private static final String RELEASES = "https://github.com/Fish0969/Console-Larp/releases/latest";
+
+    /** The address of the page with the newest release, GitHub sends everybody there. Nothing is told about this computer or the TV. */
+    private static String newestRelease() {
+        try {
+            HttpRequest question = HttpRequest.newBuilder(URI.create(RELEASES)).method("HEAD", HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(30)).build();
+            return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build()
+                    .send(question, HttpResponse.BodyHandlers.discarding()).headers().firstValue("location").orElse("");
+        } catch (IOException | InterruptedException e) {
+            return ""; // Without internet the program works too
+        }
+    }
+
+    /** The version that a page of a release is about, or an empty text when it is not newer than this one. */
+    static String newer(String page, String mine) {
+        Matcher tag = Pattern.compile("/releases/tag/v(\\d{1,4}(\\.\\d{1,4}){1,3})$").matcher(page);
+        return tag.find() && Arrays.compare(numbers(tag.group(1)), numbers(mine)) > 0 ? tag.group(1) : "";
+    }
+
+    private static int[] numbers(String version) {
+        return Stream.of(version.split("\\.")).mapToInt(Integer::parseInt).toArray();
+    }
+
+    private void offer(String version) {
+        download.setText("Download version " + version);
+        download.setVisible(!version.isEmpty());
+        content.revalidate();
+        content.repaint();
+    }
+
+    /** Opens the package for this computer in the browser. Linux has two kinds, so there it is the page with all of them. */
+    private void download() {
+        boolean mac = System.getProperty("os.name").startsWith("Mac"), arm = System.getProperty("os.arch").equals("aarch64");
+        String file = WINDOWS ? "/download/console-larp-windows.zip" : mac ? "/download/console-larp-mac-" + (arm ? "apple-chip" : "intel") + ".dmg" : "";
+        try {
+            if (WINDOWS || mac) Desktop.getDesktop().browse(URI.create(RELEASES + file));
+            else new ProcessBuilder("xdg-open", RELEASES).start();
+            notice("Your browser opens the new version. When it is downloaded, close this one and open the new one instead.");
+        } catch (IOException | UnsupportedOperationException e) {
+            notice("No browser opened. The new version is on " + RELEASES.substring(8));
+        }
+        say(notice);
     }
 
     /** Until the click is done, the window keeps showing what was clicked. */
@@ -3867,7 +3923,7 @@ public final class ConsoleLarp {
     private String textFor(Look look) {
         if (!look.installed()) return "Console Larp is not on this TV yet. Click Install.";
         if (used.equals(old) || look.isOld()) return "This TV has an older Console Larp. Click Install to get the new one.";
-        if (look.isBehind(newest)) return "There is a newer Console Larp for this TV. Click Update.";
+        if (look.isBehind(newest)) return "There is a newer Console Larp for this TV. Click Update TV.";
         if (look.asleep()) return "The TV is asleep. A click on a style wakes it.";
         if (look.isHome()) return "Click a style, and the TV changes at once.";
         if (look.isCustom(look.homeApp())) return "Your own home screen is on. Click a style to bring Console Larp back.";
@@ -4067,7 +4123,7 @@ public final class ConsoleLarp {
                         "data", Json.of("supported", List.of(PROTOCOL), "requested", protocol)));
                 continue;
             }
-            Map<String, Object> us = Json.of("name", AI, "title", "Console Larp", "version", "1.0.4"), can = Json.of("tools", Json.of());
+            Map<String, Object> us = Json.of("name", AI, "title", "Console Larp", "version", VERSION), can = Json.of("tools", Json.of());
             switch (String.valueOf(call.get("method"))) {
                 case "initialize" -> {
                     Object asked = wish.get("protocolVersion");

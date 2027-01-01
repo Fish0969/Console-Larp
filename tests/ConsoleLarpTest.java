@@ -84,6 +84,14 @@ public final class ConsoleLarpTest {
         testApk();
         testAi();
 
+        String release = "https://github.com/Fish0969/Console-Larp/releases/tag/v";
+        check(ConsoleLarp.newer(release + "1.0.10", "1.0.9").equals("1.0.10"), "a newer version");
+        check(ConsoleLarp.newer(release + "1.1", "1.0.9").equals("1.1"), "a shorter number can be newer too");
+        for (String page : new String[]{release + "1.0.9", release + "1.0.8", release + "1.0", release + "1.0.10-test", "https://github.com/login", ""}) {
+            check(ConsoleLarp.newer(page, "1.0.9").isEmpty(), "not a newer version: " + page);
+        }
+        check(Files.readString(Path.of("app/build.gradle")).contains("versionName '" + ConsoleLarp.VERSION + "'"), "the app and the program for the PC have the same version");
+
         String ads = "com.google.android.tvrecommendations", offers = "com.mitv.tvhome.oemtab";
         ConsoleLarp.Look removed = new ConsoleLarp.Look("ours=" + ads + " gone.app\nall=package:" + ads + " package:" + offers
                 + "\noff=package:" + ads + " package:" + offers);

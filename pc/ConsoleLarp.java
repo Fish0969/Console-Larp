@@ -3810,7 +3810,7 @@ public final class ConsoleLarp {
     }
 
     /** The same number as versionName in app/build.gradle. */
-    static final String VERSION = "1.0.4";
+    static final String VERSION = "1.0.5";
     private static final String RELEASES = "https://github.com/Fish0969/Console-Larp/releases/latest";
 
     /** The address of the page with the newest release, GitHub sends everybody there. Nothing is told about this computer or the TV. */

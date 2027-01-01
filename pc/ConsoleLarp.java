@@ -1043,7 +1043,9 @@ public final class ConsoleLarp {
         }
     };
     /** Beside the address. Green when there is something to do, otherwise grey. */
-    private final Flat install = new Flat("Update");
+    private final Flat install = new Flat("Update"), uninstall = new Flat("Uninstall");
+    /** The TV that is used, as the window shows it. */
+    private Tv shownTv;
     private final Wallpaper wallpaper;
     private final ProfilePage profile;
     private final DebloatPage debloat;
@@ -1083,6 +1085,9 @@ public final class ConsoleLarp {
         install.setForeground(BACK);
         install.addActionListener(e -> click(this::install));
         other.add(install);
+        UninstallPage goodbye = new UninstallPage();
+        uninstall.addActionListener(e -> goodbye.open(shownTv));
+        other.add(uninstall);
 
         clear(tvRow).setBorder(BorderFactory.createEmptyBorder(0, -10, 0, 0));
         JPanel tvs = clear(new JPanel(new BorderLayout()));
@@ -1144,6 +1149,7 @@ public final class ConsoleLarp {
         pages.add(wallpaper, "wallpaper");
         pages.add(profile, "profile");
         pages.add(debloat, "debloat");
+        pages.add(goodbye, "uninstall");
         pages.add(aiPage, "ai");
         pages.add(help(), "help");
         show(List.of(), null, null, false, "Looking for TVs...");
@@ -1246,6 +1252,9 @@ public final class ConsoleLarp {
         install.setText(!ready || usable ? "Update" : "Install");
         install.setEnabled(ready && (!usable || look.isBehind(newest)));
         install.setToolTipText(install.isEnabled() ? "Puts the newest Console Larp on this TV" : ready ? "This TV has the newest Console Larp" : null);
+        uninstall.setEnabled(ready && look.installed());
+        uninstall.setToolTipText(uninstall.isEnabled() ? "Deletes Console Larp from this TV, first it asks" : null);
+        shownTv = tvs.stream().filter(tv -> tv.address.equals(chosen)).findFirst().orElse(null);
         message.setText(text);
         wallpaper.show(usable, ready && look.hasWallpaper(), text, text.equals(notice));
         profile.show(usable, text, text.equals(notice));
@@ -2517,6 +2526,54 @@ public final class ConsoleLarp {
         private final BufferedImage blank = picture("../app/src/main/res/drawable-nodpi/line_user.png");
     }
 
+    /** Asks before our app is deleted from a TV, and says what happens then. */
+    private final class UninstallPage extends JPanel {
+        private final JLabel from = label(" ", normal.deriveFont(16f), GREY);
+        private Tv tv;
+
+        UninstallPage() {
+            super(new BorderLayout());
+            setBackground(BACK);
+            setBorder(BorderFactory.createEmptyBorder(24, 32, 20, 32));
+            JPanel top = clear(new JPanel(new BorderLayout(0, 4)));
+            top.add(label("Uninstall", thin.deriveFont(34f), TEXT), BorderLayout.NORTH);
+            top.add(from, BorderLayout.CENTER);
+
+            JPanel facts = clear(new JPanel(new GridLayout(0, 1, 0, 14)));
+            for (String fact : new String[]{"The TV gets the home screen back that it had before.",
+                    "Everything that Debloat switched off is switched on again, so the ads come back too.",
+                    "The trophies, the order of the apps and the wallpaper on the TV are gone for good.",
+                    "This program stays on your computer. Install puts Console Larp on the TV again."}) {
+                facts.add(label(fact, normal.deriveFont(18f), TEXT));
+            }
+
+            Place delete = new Place(BIN, "Uninstall", "Deletes it from the TV");
+            delete.setPreferredSize(new Dimension(230, 54));
+            delete.addActionListener(e -> {
+                String address = tv.address; // The page may be open for another TV when it is its turn
+                turnTo("main");
+                click(() -> uninstall(address));
+            });
+            Flat cancel = new Flat("Cancel");
+            cancel.addActionListener(e -> turnTo("main"));
+            JPanel buttons = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0)));
+            buttons.setBorder(BorderFactory.createEmptyBorder(0, -10, 0, 0));
+            buttons.add(delete);
+            buttons.add(cancel);
+            JPanel all = clear(new JPanel(new BorderLayout(0, 30)));
+            all.add(top, BorderLayout.NORTH);
+            all.add(facts, BorderLayout.CENTER);
+            all.add(buttons, BorderLayout.SOUTH);
+            add(all, BorderLayout.NORTH); // Not higher than it has to be
+        }
+
+        void open(Tv tv) {
+            this.tv = tv;
+            from.setText("This deletes Console Larp from the TV \"" + tv.name + "\".");
+            turnTo("uninstall");
+        }
+    }
+
     /** The page with everything that can be switched off on this TV. A tick means off. */
     private final class DebloatPage extends JPanel {
         private final JPanel list = clear(new JPanel());
@@ -3555,6 +3612,32 @@ public final class ConsoleLarp {
     /** Android sometimes also writes down a service of another app that is just closing. */
     static boolean runs(String services) {
         return Pattern.compile("ServiceRecord\\{[^}]* " + Pattern.quote(APP) + "/\\.AdBlocker\\b").matcher(services).find();
+    }
+
+    /**
+     * Deletes our app, and leaves the TV as it was before us.
+     *
+     * @param tv the address of the TV that the question was about
+     */
+    private void uninstall(String tv) {
+        Look before = ask();
+        if (!before.started()) return;
+        if (!used.equals(tv)) {
+            notice("This is another TV now, so nothing was deleted.");
+            return;
+        }
+        SwingUtilities.invokeLater(() -> say("Deleting Console Larp from the TV..."));
+        if (before.blocksAds()) block(false);
+        deleteFromTv(new Own(APP, "Console Larp", false, true, false, 0));
+        Look after = ask();
+        if (!after.started()) return;
+        if (after.installed()) {
+            if (before.blocksAds()) block(true);
+            return;
+        }
+        // Without this program nobody could bring these back. The list goes last: if the connection breaks now, it can still be undone
+        for (String app : before.removed()) if (!app.equals(APP)) shell("pm enable " + app);
+        if (ask().removed().isEmpty()) shell("rm -f " + OFF_FILE);
     }
 
     private void install() {
